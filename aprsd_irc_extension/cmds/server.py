@@ -16,7 +16,6 @@ from aprsd.packets import collector as packet_collector
 #from aprsd.threads import log_monitor
 from aprsd.packets import core
 from aprsd.threads import keepalive, registry, tx
-from aprsd.threads import stats as stats_thread
 from aprsd.utils import singleton
 from oslo_config import cfg
 
@@ -33,7 +32,10 @@ from aprsd_irc_extension.channel import (
 )
 from aprsd_irc_extension.db import models
 from aprsd_irc_extension.db import session as db_session
-from aprsd_irc_extension.statsstore import recover_statsstore
+from aprsd_irc_extension.statsstore import (
+    AtomicStatsStoreThread,
+    recover_statsstore,
+)
 
 CONF = cfg.CONF
 LOG = logging.getLogger("APRSD")
@@ -749,7 +751,7 @@ def server(ctx, flush):
 
     recover_statsstore(os.path.join(CONF.save_location, "statsstore.json"))
 
-    stats_store_thread = stats_thread.APRSDStatsStoreThread()
+    stats_store_thread = AtomicStatsStoreThread()
     stats_store_thread.start()
 
     keepalive_thread = keepalive.KeepAliveThread()

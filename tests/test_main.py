@@ -1,6 +1,7 @@
 """Basic tests for aprsd_irc_extension package."""
 
 import importlib.metadata
+import json
 
 from aprsd_irc_extension.channel import (
     channel_usage_message,
@@ -8,7 +9,10 @@ from aprsd_irc_extension.channel import (
     normalize_channel_name,
 )
 from aprsd_irc_extension.db.models import sanitize_message_text
-from aprsd_irc_extension.statsstore import recover_statsstore
+from aprsd_irc_extension.statsstore import (
+    atomic_write_json,
+    recover_statsstore,
+)
 
 
 def test_sanitize_message_text_removes_nul_and_trailing_kiss_delimiters():
@@ -33,6 +37,15 @@ def test_channel_name_without_hash_is_normalized():
 
 def test_channel_name_with_hash_is_preserved():
     assert normalize_channel_name("#lounge") == "#lounge"
+
+
+def test_atomic_write_json_replaces_target_with_valid_json(tmp_path):
+    stats_path = tmp_path / "statsstore.json"
+
+    atomic_write_json(str(stats_path), {"count": 1})
+
+    assert json.loads(stats_path.read_text()) == {"count": 1}
+    assert list(tmp_path.glob("*.tmp")) == []
 
 
 def test_recover_statsstore_moves_invalid_json(tmp_path):

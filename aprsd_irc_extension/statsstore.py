@@ -1,7 +1,37 @@
-"""Recover an APRSD stats store that cannot be decoded."""
+"""Atomic APRSD stats-store persistence."""
 
 import json
+import os
+import tempfile
+import time
 from pathlib import Path
+
+from aprsd import threads as aprsd_threads
+from aprsd.stats import collector
+from aprsd.utils.json import SimpleJSONEncoder
+from oslo_config import cfg
+
+CONF = cfg.CONF
+
+
+def atomic_write_json(path: str, data: object) -> None:
+    """Write JSON to a temporary file and atomically replace the target."""
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    fd, temporary = tempfile.mkstemp(
+        dir=target.parent,
+        prefix=f".{target.name}.",
+        suffix=".tmp",
+    )
+    try:
+        with os.fdopen(fd, "w") as stats_file:
+            json.dump(data, stats_file, cls=SimpleJSONEncoder, indent=2)
+            stats_file.flush()
+            os.fsync(stats_file.fileno())
+        os.replace(temporary, target)
+    except Exception:
+        os.unlink(temporary)
+        raise
 
 
 def recover_statsstore(path: str) -> bool:
@@ -27,7 +57,17 @@ def recover_statsstore(path: str) -> bool:
     return False
 
 
-if __name__ == "__main__":
-    import sys
+class AtomicStatsStoreThread(aprsd_threads.APRSDThread):
+    """Persist APRSD statistics using atomic file replacement."""
 
-    raise SystemExit(0 if recover_statsstore(sys.argv[1]) else 1)
+    save_interval = 10
+
+    def __init__(self):
+        super().__init__("StatsStore")
+
+    def loop(self):
+        if self.loop_count % self.save_interval == 0 and CONF.enable_save:
+            stats_path = Path(CONF.save_location) / "statsstore.json"
+            atomic_write_json(str(stats_path), collector.Collector().collect())
+        time.sleep(1)
+        return True
