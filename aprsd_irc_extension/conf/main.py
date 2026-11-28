@@ -8,8 +8,9 @@ irc_group = cfg.OptGroup(
 irc_opts = [
     cfg.BoolOpt(
         "enabled",
-        default=False,
-        help="Enable the plugin?",
+        default=True,
+        help="Enable the extension? When false the extension does not track "
+        "users seen.",
     ),
     cfg.StrOpt(
         "default_channel",

@@ -667,6 +667,10 @@ class ChannelPurgeThread(aprsd_threads.APRSDThread):
 @singleton
 class UserSeenMonitor:
 
+    def is_enabled(self) -> bool:
+        """Only track seen users while the IRC extension is enabled."""
+        return CONF.aprsd_irc_extension.enabled
+
     def rx(self, packet: type[core.Packet]) -> None:
         """We saw a packet from the net."""
         LOG.warning(f"User {packet.from_call} seen")
