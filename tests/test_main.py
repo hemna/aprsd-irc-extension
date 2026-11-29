@@ -1,14 +1,20 @@
 """Basic tests for aprsd_irc_extension package."""
 
 import importlib.metadata
+import json
+import types
 
+from aprsd_irc_extension import statsstore
 from aprsd_irc_extension.channel import (
     channel_usage_message,
     no_channel_membership_message,
     normalize_channel_name,
 )
 from aprsd_irc_extension.db.models import sanitize_message_text
-from aprsd_irc_extension.statsstore import recover_statsstore
+from aprsd_irc_extension.statsstore import (
+    atomic_write_json,
+    recover_statsstore,
+)
 
 
 def test_sanitize_message_text_removes_nul_and_trailing_kiss_delimiters():
@@ -33,6 +39,44 @@ def test_channel_name_without_hash_is_normalized():
 
 def test_channel_name_with_hash_is_preserved():
     assert normalize_channel_name("#lounge") == "#lounge"
+
+
+def test_atomic_write_json_replaces_target_with_valid_json(tmp_path):
+    stats_path = tmp_path / "statsstore.json"
+
+    atomic_write_json(str(stats_path), {"count": 1})
+
+    assert json.loads(stats_path.read_text()) == {"count": 1}
+    assert list(tmp_path.glob("*.tmp")) == []
+
+
+def test_stats_store_thread_writes_file_on_save_interval(tmp_path, monkeypatch):
+    class _Collector:
+        def collect(self):
+            return {"PacketList": {"rx": 1}}
+
+    monkeypatch.setattr(
+        statsstore,
+        "CONF",
+        types.SimpleNamespace(
+            enable_save=True,
+            save_location=str(tmp_path),
+            stats_store_interval=10,
+        ),
+    )
+    monkeypatch.setattr(statsstore.collector, "Collector", _Collector)
+    monkeypatch.setattr(statsstore.time, "sleep", lambda *_: None)
+    thread = statsstore.AtomicStatsStoreThread()
+
+    thread.loop_count = 5
+    thread.loop()
+    assert not (tmp_path / "statsstore.json").exists()
+
+    thread.loop_count = 10
+    thread.loop()
+    assert json.loads((tmp_path / "statsstore.json").read_text()) == {
+        "PacketList": {"rx": 1}
+    }
 
 
 def test_recover_statsstore_moves_invalid_json(tmp_path):
