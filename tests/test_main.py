@@ -85,3 +85,56 @@ class TestEntryPoints:
         eps = importlib.metadata.entry_points(group="oslo.config.opts")
         names = [ep.name for ep in eps]
         assert "aprsd_irc_extension.conf" in names
+
+
+class TestUserSeenMonitor:
+    """The monitor is registered at import, so it must match aprsd's protocol."""
+
+    def test_satisfies_packet_monitor_protocol(self):
+        """aprsd refuses to register a monitor without is_enabled()."""
+        from aprsd.packets.collector import PacketMonitor
+
+        from aprsd_irc_extension.cmds import server
+
+        assert isinstance(server.UserSeenMonitor(), PacketMonitor)
+
+    def test_follows_enabled_option(self):
+        """Turning the extension off stops recording seen users."""
+        from oslo_config import cfg
+
+        from aprsd_irc_extension.cmds import server
+
+        monitor = server.UserSeenMonitor()
+        cfg.CONF.set_override(
+            "enabled",
+            False,
+            group="aprsd_irc_extension",
+        )
+        try:
+            assert monitor.is_enabled() is False
+        finally:
+            cfg.CONF.clear_override("enabled", group="aprsd_irc_extension")
+        assert monitor.is_enabled() is True
+
+
+class TestServerCommand:
+    """The server command must refuse to run while the extension is disabled."""
+
+    def test_refuses_to_run_when_disabled(self, tmp_path):
+        from click.testing import CliRunner
+
+        from aprsd_irc_extension.cmds.server import server
+
+        conf = tmp_path / "aprsd.conf"
+        conf.write_text(
+            "[DEFAULT]\n"
+            "owner_callsign = N0CALL\n"
+            "callsign = N0CALL\n"
+            "[aprsd_irc_extension]\n"
+            "enabled = false\n",
+        )
+
+        result = CliRunner().invoke(server, ["-c", str(conf)])
+
+        assert result.exit_code != 0
+        assert "disabled" in result.output
