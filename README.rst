@@ -117,9 +117,13 @@ Then you can add the following to your aprsd config file:
 
 ::
 
- [aprsd-irc-extension]
+ [aprsd_irc_extension]
  enabled = True
  default_channel = #lounge
+
+Set ``enabled = False`` to switch the extension off: ``aprsd irc server``
+refuses to start and users seen are not recorded. Leaving the option unset is
+the same as ``enabled = True``.
 
 
 Running the IRC server
