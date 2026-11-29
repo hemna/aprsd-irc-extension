@@ -137,4 +137,4 @@ class TestServerCommand:
         result = CliRunner().invoke(server, ["-c", str(conf)])
 
         assert result.exit_code != 0
-        assert "disabled" in result.output + (result.stderr if result.stderr else "")
+        assert "disabled" in result.output
