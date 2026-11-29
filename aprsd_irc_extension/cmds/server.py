@@ -711,6 +711,13 @@ packet_collector.PacketCollector().register(UserSeenMonitor)
 @cli_helper.process_standard_options
 def server(ctx, flush):
     """Run an APRS IRC server."""
+    if not CONF.aprsd_irc_extension.enabled:
+        LOG.error(
+            "The IRC extension is disabled; set enabled = true in "
+            "[aprsd_irc_extension] to run it.",
+        )
+        sys.exit(-1)
+
     signal.signal(signal.SIGINT, signal_handler)
     signal.signal(signal.SIGTERM, signal_handler)
 

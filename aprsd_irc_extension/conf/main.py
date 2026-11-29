@@ -9,8 +9,8 @@ irc_opts = [
     cfg.BoolOpt(
         "enabled",
         default=True,
-        help="Enable the extension? When false the extension does not track "
-        "users seen.",
+        help="Enable the extension? When false the IRC server does not start "
+        "and users seen are not recorded.",
     ),
     cfg.StrOpt(
         "default_channel",

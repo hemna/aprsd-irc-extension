@@ -117,7 +117,7 @@ Then you can add the following to your aprsd config file:
 
 ::
 
- [aprsd-irc-extension]
+ [aprsd_irc_extension]
  enabled = True
  default_channel = #lounge
 
