@@ -15,7 +15,12 @@ CONF = cfg.CONF
 
 
 def atomic_write_json(path: str, data: object) -> None:
-    """Write JSON to a temporary file and atomically replace the target."""
+    """Write JSON to a temporary file and atomically replace the target.
+
+    aprsd 4.x writes straight to the target file. Drop this and use
+    APRSDStatsStoreThread once the host runs aprsd >= 5.1.1, which does the
+    same write.
+    """
     target = Path(path)
     target.parent.mkdir(parents=True, exist_ok=True)
     fd, temporary = tempfile.mkstemp(
@@ -60,10 +65,14 @@ def recover_statsstore(path: str) -> bool:
 class AtomicStatsStoreThread(aprsd_threads.APRSDThread):
     """Persist APRSD statistics using atomic file replacement."""
 
-    save_interval = 10
+    # A non-daemon thread is joined at exit, so the last save is written.
+    daemon = False
 
     def __init__(self):
         super().__init__("StatsStore")
+        # aprsd 4.x has neither this option nor self.wait(): the interval
+        # comes from config when the host provides it, and the loop sleeps.
+        self.save_interval = getattr(CONF, "stats_store_interval", 10)
 
     def loop(self):
         if self.loop_count % self.save_interval == 0 and CONF.enable_save:
