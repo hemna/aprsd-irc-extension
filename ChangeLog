@@ -1,6 +1,17 @@
 CHANGES
 =======
 
+v0.0.8
+------
+
+* Write ``statsstore.json`` atomically: same-directory temp file, ``fsync``,
+  then ``os.replace``, so APRSD never reads a half-written JSON file
+* Keep the stats thread non-daemon, so the last save runs when the server
+  shuts down
+* Honour the host's ``stats_store_interval`` option when it exists
+  (aprsd >= 5.1) and keep working on aprsd 4.x without it
+* Test the stats thread save interval
+
 v0.0.7
 ------
 
