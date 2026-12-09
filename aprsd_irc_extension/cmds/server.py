@@ -118,7 +118,9 @@ def _relay_lines(channel_name: str, fromcall: str, text: str, max_len: int) -> l
     """Build relay lines, marking every line except the last with '+'."""
     base = f"{channel_name} {fromcall}"
     if not text:
-        return [base]
+        if _utf8_len(base) <= max_len:
+            return [base]
+        raise ValueError("relay_max_len is too small for the relay prefix")
 
     final_prefix = f"{base} "
     continuation_prefix = f"{base}+ "
@@ -679,12 +681,26 @@ class APRSDIRCProcessPacketThread(aprsd_threads.APRSDProcessPacketThread):
                 msg_parts = message.split(maxsplit=1)
                 text = msg_parts[1] if len(msg_parts) > 1 else ""
                 text = _sanitize_relay_text(text)
-                relay_lines = _relay_lines(
-                    ch.name,
-                    fromcall,
-                    text,
-                    CONF.aprsd_irc_extension.relay_max_len,
-                )
+                try:
+                    relay_lines = _relay_lines(
+                        ch.name,
+                        fromcall,
+                        text,
+                        CONF.aprsd_irc_extension.relay_max_len,
+                    )
+                except ValueError as e:
+                    LOG.warning(
+                        f"Dropping relay from {fromcall} on {ch.name}: {e}",
+                    )
+                    tx.send(packets.MessagePacket(
+                        from_call=CONF.callsign,
+                        to_call=fromcall,
+                        message_text=(
+                            "Relay failed: relay_max_len is too small"
+                        ),
+                    ))
+                    session.remove()
+                    return
                 for user_obj in ch.users:
                     if user_obj.user != fromcall:
                         for relay_line in relay_lines:
