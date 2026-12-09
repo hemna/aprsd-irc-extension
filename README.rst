@@ -90,6 +90,19 @@ If you are only in 1 channel you can simply send the following message to 'IRC':
 This will remove you from the channel you are currently in.
 
 
+Staying in a channel (keep-alive)
+---------------------------------
+
+Channel membership expires.  A member is removed from a channel after
+``user_last_seen_max_age`` seconds (86400 = 24 hours by default) without hearing
+from them.  Any packet the server receives from you refreshes that timer, so
+simply chatting keeps you in your channels.
+
+If you are quiet, send ``/ping`` (or plain ``ping``) about once a day.  A ping
+counts as traffic from you, and the server answers with ``Pong``.  ``/me`` tells
+you how long you have left before you are dropped.
+
+
 Getting a list of channels
 --------------------------
 

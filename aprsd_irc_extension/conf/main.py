@@ -27,6 +27,12 @@ irc_opts = [
         # 86400 = 24 hours
         default=86400,
         help="The max age of a user last seen record in seconds. User will be removed after this time.",
+    ),
+    cfg.BoolOpt(
+        "implicit_channel",
+        default=True,
+        help="Send messages without a #channel prefix to the user's only "
+        "channel. When false, a #channel prefix is required.",
     )
 ]
 

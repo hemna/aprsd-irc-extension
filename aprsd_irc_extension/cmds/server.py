@@ -232,6 +232,19 @@ class IRChannels:
         )
         tx.send(pkt)
 
+    def _expiry_message(self, username: str) -> str:
+        """How long until this user is dropped for idling."""
+        seen = models.UserSeen.find_by_callsign(username)
+        if not seen:
+            return ""
+        seen_at = seen.last or seen.created
+        if not seen_at:
+            return ""
+        idle = datetime.timedelta(
+            seconds=CONF.aprsd_irc_extension.user_last_seen_max_age)
+        left = (seen_at + idle - models.utcnow()).total_seconds()
+        return f". Idle drop in {max(0, round(left / 3600))}h"
+
     def me(self, packet) -> None:
         """What channels am I in?"""
         username = packet.from_call
@@ -248,10 +261,20 @@ class IRChannels:
             for user in user_objs:
                 channel_names.append(user.channel.name)
 
+            message_text = (
+                f"You are in {len(channel_names)} channels: {', '.join(channel_names)}"
+            )
+            expiry = self._expiry_message(username)
+            if len(message_text) + len(expiry) <= 67:
+                message_text += expiry
+            elif len(message_text) > 67:
+                # Too many channels to name in one APRS message.
+                message_text = f"You are in {len(channel_names)} channels. /me #chan"
+
             pkt = packets.MessagePacket(
                 from_call=CONF.callsign,
                 to_call=username,
-                message_text=f"You are in {len(channel_names)} channels: {', '.join(channel_names)}",
+                message_text=message_text,
             )
             tx.send(pkt)
         else:
@@ -522,6 +545,12 @@ class APRSDIRCProcessPacketThread(aprsd_threads.APRSDProcessPacketThread):
                 IRChannels().help(packet)
                 return
 
+            if message.strip().lower() == "ping":
+                # Keep-alive without the slash. Never relay it as a message.
+                LOG.info(f"Processing plain ping from {fromcall}")
+                irc_channels.ping(packet)
+                return
+
             # If not a channel command, then it's a message
             # to a channel or user
             channel_name = message.split()[0].lower()
@@ -532,7 +561,7 @@ class APRSDIRCProcessPacketThread(aprsd_threads.APRSDProcessPacketThread):
                 ch = irc_channels.get_channel(channel_name)
             except InvalidChannelNameError as e:
                 count, found = self._user_channel_count(fromcall)
-                if count == 1:
+                if count == 1 and CONF.aprsd_irc_extension.implicit_channel:
                     channel_name = found.popitem()[1]
                     message = f"{channel_name} {message}"
                     ch = models.Channel.find_by_name(session, channel_name)
@@ -633,34 +662,33 @@ class ChannelPurgeThread(aprsd_threads.APRSDThread):
     def __init__(self):
         super().__init__("ChannelPurge")
 
-    def is_inactive(self, user):
-        """Check if a user is inactive."""
-        LOG.debug(f"checking age for {user} {user.last}")
-        now = datetime.datetime.now()
-        max_delta = {"seconds": CONF.aprsd_irc_extension.user_last_seen_max_age}
-        max_timeout = datetime.timedelta(**max_delta)
-        LOG.debug(f"aged delta: {now - user.last} max_timeout: {max_timeout}")
-        if now - user.last > max_timeout:
-            return True
-        else:
+    def is_stale(self, seen_at):
+        """True when seen_at is older than the configured max age."""
+        if seen_at is None:
             return False
+        max_timeout = datetime.timedelta(
+            seconds=CONF.aprsd_irc_extension.user_last_seen_max_age)
+        return models.utcnow() - seen_at > max_timeout
 
+    def purge_inactive(self):
+        LOG.info("Checking for inactive users")
+        for ch in models.Channel.get_all_channels():
+            for user in ch.users:
+                LOG.debug(f"Checking user {user.user}")
+                seen_user = models.UserSeen.find_by_callsign(user.user)
+                # A member with no seen row falls back to when they joined.
+                if seen_user:
+                    seen_at = seen_user.last or seen_user.created
+                else:
+                    seen_at = user.joined_at
+                if self.is_stale(seen_at):
+                    LOG.info(f"User {user.user} is inactive. Removing from channel {ch.name}")
+                    user.remove_from_channel()
 
     def loop(self):
-        # Only dump out the stats every 5 minutes seconds
+        # Check once an hour
         if self.loop_count % 3600 == 0:
-            LOG.info("Checking for inactive users")
-            irc_channels = models.Channel.get_all_channels()
-            for ch in irc_channels:
-                for user in ch.users:
-                    # Now see if this user is not active
-                    LOG.debug(f"Checking user {user.user}")
-                    seen_user = models.UserSeen.find_by_callsign(user.user)
-                    if not seen_user:
-                        continue
-                    if self.is_inactive(seen_user):
-                        LOG.info(f"User {user.user} is inactive. Removing from channel {ch.name}")
-                        user.remove_from_channel()
+            self.purge_inactive()
 
         time.sleep(1)
         return True
