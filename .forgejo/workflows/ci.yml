@@ -16,16 +16,27 @@ jobs:
     container:
       image: python:3.11-bookworm
     steps:
-      - uses: actions/checkout@v4
+      # The Python image has no node, which actions/checkout requires.
+      - name: Checkout
+        run: |
+          set -eu
+          git clone "http://x-access-token:${{ github.token }}@git.hemna.com/${{ github.repository }}.git" repo
+          cd repo
+          git fetch --depth 1 origin "${GITHUB_SHA}"
+          git checkout --detach "${GITHUB_SHA}"
 
       - name: Install uv
+        working-directory: repo
         run: python -m pip install uv
 
       - name: Install dependencies
+        working-directory: repo
         run: uv pip install --system -e '.[dev]' 'aprsd>=5'
 
       - name: Lint
+        working-directory: repo
         run: ruff check aprsd_irc_extension tests
 
       - name: Test
+        working-directory: repo
         run: pytest -q
