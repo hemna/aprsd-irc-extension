@@ -22,6 +22,15 @@ def sanitize_message_text(text: str) -> str:
     return text.split("\x00", 1)[0].rstrip("\u00c0").strip()
 
 
+def utcnow() -> datetime.datetime:
+    """Naive UTC now, matching the UTC timestamps SQLite stores."""
+    return datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
+
+
+def _iso(value):
+    return value.isoformat() if value else None
+
+
 class Base(metaclass=DeclarativeMeta):
     __abstract__ = True
 
@@ -57,6 +66,7 @@ class Channel(Base):
         our_json = {
             "name": self.name,
             "users": [u.user for u in self.users],
+            "user_details": [u.to_json() for u in self.users],
             # "messages": [m.message for m in self.messages]
         }
         if include_messages:
@@ -116,6 +126,7 @@ class ChannelUsers(Base):
     user = sa.Column(sa.Text, nullable=False)
     channel_id = sa.Column(ForeignKey("channels.id"), nullable=False)
     channel: Mapped[Channel] = relationship(back_populates="users")
+    joined_at = sa.Column(sa.DateTime, default=utcnow, server_default=sa.func.now())
 
     @staticmethod
     def new_user(user: str) -> "ChannelUsers":
@@ -144,6 +155,14 @@ class ChannelUsers(Base):
 
     def __repr__(self):
         return f"<ChannelUser(user='{self.user}', channel='{self.channel}')>"
+
+    def to_json(self) -> dict:
+        seen = UserSeen.find_by_callsign(self.user)
+        return {
+            "user": self.user,
+            "joined_at": _iso(self.joined_at),
+            "last_seen": _iso(seen.last) if seen else None,
+        }
 
 
 class ChannelMessages(Base):
@@ -179,6 +198,7 @@ class UserSeen(Base):
     id = sa.Column(sa.Integer, sa.Sequence('user_seen_id_seq'), primary_key=True)
     callsign = sa.Column(sa.Text, nullable=False)
     last = sa.Column(sa.DateTime, nullable=True)
+    created = sa.Column(sa.DateTime, default=utcnow, server_default=sa.func.now())
 
 
     @staticmethod
@@ -197,7 +217,7 @@ class UserSeen(Base):
     @staticmethod
     def delete_user(callsign: str) -> None:
         session = db_session.get_session()
-        user = UserSeen.find_by_callsign(session, callsign)
+        user = UserSeen.find_by_callsign(callsign)
         if user:
             session.delete(user)
             session.commit()
@@ -210,9 +230,8 @@ class UserSeen(Base):
         user = UserSeen.find_by_callsign(callsign)
         if user:
             LOG.warning(f"Updating last seen for {callsign} last {user.last}")
-            # user.last = sa.func.now()
-            user.last = datetime.datetime.now()
+            user.last = utcnow()
         else:
-            user = UserSeen(callsign=callsign, last=sa.func.now())
+            user = UserSeen(callsign=callsign, last=utcnow())
         session.add(user)
         session.commit()
