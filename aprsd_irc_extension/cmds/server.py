@@ -16,7 +16,6 @@ from aprsd.packets import collector as packet_collector
 #from aprsd.threads import log_monitor
 from aprsd.packets import core
 from aprsd.threads import keepalive, registry, tx
-from aprsd.threads import stats as stats_thread
 from aprsd.utils import singleton
 from oslo_config import cfg
 
@@ -33,7 +32,10 @@ from aprsd_irc_extension.channel import (
 )
 from aprsd_irc_extension.db import models
 from aprsd_irc_extension.db import session as db_session
-from aprsd_irc_extension.statsstore import recover_statsstore
+from aprsd_irc_extension.statsstore import (
+    AtomicStatsStoreThread,
+    recover_statsstore,
+)
 
 CONF = cfg.CONF
 LOG = logging.getLogger("APRSD")
@@ -692,6 +694,10 @@ class ChannelPurgeThread(aprsd_threads.APRSDThread):
 @singleton
 class UserSeenMonitor:
 
+    def is_enabled(self) -> bool:
+        """Only track seen users while the IRC extension is enabled."""
+        return CONF.aprsd_irc_extension.enabled
+
     def rx(self, packet: type[core.Packet]) -> None:
         """We saw a packet from the net."""
         LOG.warning(f"User {packet.from_call} seen")
@@ -732,6 +738,13 @@ packet_collector.PacketCollector().register(UserSeenMonitor)
 @cli_helper.process_standard_options
 def server(ctx, flush):
     """Run an APRS IRC server."""
+    if not CONF.aprsd_irc_extension.enabled:
+        LOG.error(
+            "The IRC extension is disabled; set enabled = true in "
+            "[aprsd_irc_extension] to run it.",
+        )
+        sys.exit(-1)
+
     signal.signal(signal.SIGINT, signal_handler)
     signal.signal(signal.SIGTERM, signal_handler)
 
@@ -774,7 +787,7 @@ def server(ctx, flush):
 
     recover_statsstore(os.path.join(CONF.save_location, "statsstore.json"))
 
-    stats_store_thread = stats_thread.APRSDStatsStoreThread()
+    stats_store_thread = AtomicStatsStoreThread()
     stats_store_thread.start()
 
     keepalive_thread = keepalive.KeepAliveThread()

@@ -1,6 +1,36 @@
 CHANGES
 =======
 
+v0.0.8
+------
+
+* Write ``statsstore.json`` atomically: same-directory temp file, ``fsync``,
+  then ``os.replace``, so APRSD never reads a half-written JSON file
+* Keep the stats thread non-daemon, so the last save runs when the server
+  shuts down
+* Honour the host's ``stats_store_interval`` option when it exists
+  (aprsd >= 5.1) and keep working on aprsd 4.x without it
+* Test the stats thread save interval
+
+v0.0.7
+------
+
+* Add ``is_enabled()`` to ``UserSeenMonitor`` so the extension loads with aprsd 5.1.0
+* ``enabled`` now switches the extension off: the IRC server does not start and
+  users seen are not recorded
+* ``enabled`` defaults to ``True``; an unset value already behaved as enabled
+* Fix the config section name in the README to ``[aprsd_irc_extension]``
+* Tests for the monitor protocol, the ``enabled`` option, and the server guard
+* Recover a corrupt stats store before startup
+* Strip KISS framing bytes from stored message text
+* Treat a user with no channel as an expected case
+* Normalize channel names when creating channels
+* Handle channel commands that arrive without a channel name
+* Stop reporting ``InvalidChannelNameError`` to Sentry
+
+v0.0.6
+------
+
 * Added db-revision command
 * fixed missing )
 * Added /help command
