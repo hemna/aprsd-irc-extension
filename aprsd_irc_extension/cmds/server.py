@@ -1,6 +1,7 @@
 import datetime
 import logging
 import os
+import re
 import signal
 import sys
 import threading
@@ -72,6 +73,65 @@ CHANNEL_SHORT_COMMANDS = {
 }
 
 MAX_CHANNEL_NAME_SIZE = 13
+
+
+def _utf8_len(text: str) -> int:
+    return len(text.encode("utf-8"))
+
+
+def _sanitize_relay_text(text: str) -> str:
+    """Remove APRS message numbers, reserved characters, and framing."""
+    text = models.sanitize_message_text(text)
+    text = re.sub(r"\{[A-Za-z0-9]{1,5}(?:}[A-Za-z0-9]{2})?\s*$", "", text)
+    return re.sub(r"[{|~}]", "", text).strip()
+
+
+def _split_utf8_at_word(text: str, max_bytes: int) -> tuple[str, str]:
+    """Split text to at most max_bytes, preferring a word boundary."""
+    if _utf8_len(text) <= max_bytes:
+        return text, ""
+
+    used = 0
+    end = 0
+    for index, char in enumerate(text):
+        char_len = _utf8_len(char)
+        if used + char_len > max_bytes:
+            break
+        used += char_len
+        end = index + 1
+
+    if end == 0:
+        raise ValueError("relay_max_len is too small for one UTF-8 character")
+
+    candidate = text[:end]
+    if end < len(text) and text[end].isspace():
+        # The line already ends exactly at a word boundary.
+        return candidate, text[end:].lstrip()
+
+    boundary = re.search(r"\s+\S*$", candidate)
+    if boundary and boundary.start() > 0:
+        return candidate[:boundary.start()], text[boundary.start():].lstrip()
+    return candidate, text[end:]
+
+
+def _relay_lines(channel_name: str, fromcall: str, text: str, max_len: int) -> list[str]:
+    """Build relay lines, marking every line except the last with '+'."""
+    base = f"{channel_name} {fromcall}"
+    if not text:
+        return [base]
+
+    final_prefix = f"{base} "
+    continuation_prefix = f"{base}+ "
+    lines = []
+    remaining = text
+    while _utf8_len(final_prefix) + _utf8_len(remaining) > max_len:
+        capacity = max_len - _utf8_len(continuation_prefix)
+        chunk, remaining = _split_utf8_at_word(remaining, capacity)
+        if not chunk:
+            raise ValueError("relay_max_len is too small for the relay prefix")
+        lines.append(f"{continuation_prefix}{chunk}")
+    lines.append(f"{final_prefix}{remaining}")
+    return lines
 
 
 def signal_handler(sig, frame):
@@ -616,14 +676,23 @@ class APRSDIRCProcessPacketThread(aprsd_threads.APRSDProcessPacketThread):
                     session.remove()
                     return
 
-                msg = message.replace(ch.name, f"{ch.name} {fromcall}")
+                msg_parts = message.split(maxsplit=1)
+                text = msg_parts[1] if len(msg_parts) > 1 else ""
+                text = _sanitize_relay_text(text)
+                relay_lines = _relay_lines(
+                    ch.name,
+                    fromcall,
+                    text,
+                    CONF.aprsd_irc_extension.relay_max_len,
+                )
                 for user_obj in ch.users:
                     if user_obj.user != fromcall:
-                        tx.send(packets.MessagePacket(
-                            from_call=CONF.callsign,
-                            to_call=user_obj.user,
-                            message_text=msg,
-                        ))
+                        for relay_line in relay_lines:
+                            tx.send(packets.MessagePacket(
+                                from_call=CONF.callsign,
+                                to_call=user_obj.user,
+                                message_text=relay_line,
+                            ))
                 session.remove()
                 ChannelService.add_message(ch.name, packet)
             else:

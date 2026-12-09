@@ -57,7 +57,15 @@ Sending a message to a channel
 
  #lounge Hello World!
 
-Everyone that is in the channel #lounge will get your message sent to them.
+Everyone else that is in the channel #lounge will get your message sent to
+them.  The sender does not receive an echo of their own message.  Channel
+names are case-insensitive, and only the leading channel token is removed
+from the relayed text.
+
+Relayed messages are limited to ``relay_max_len`` bytes (67 by default).  A
+long message is split on word boundaries where possible, with ``+`` after the
+sender callsign on every line except the last.  APRS message numbers and the
+reserved characters ``{``, ``|``, and ``~`` are removed before relaying.
 
 If you are only in 1 channel, you don't have to preface your message with the channel name.  If you are in multiple
 channels, you must preface your message with the channel name.
@@ -133,6 +141,7 @@ Then you can add the following to your aprsd config file:
  [aprsd_irc_extension]
  enabled = True
  default_channel = #lounge
+ relay_max_len = 67
 
 Set ``enabled = False`` to switch the extension off: ``aprsd irc server``
 refuses to start and users seen are not recorded. Leaving the option unset is
