@@ -123,6 +123,21 @@ text in the message body:
 
 This will return a list of channels that are currently active on the server and how many users are in each channel.
 
+For an RF-friendly list, use ``/list compact`` (or ``/ls c``).  Entries are
+packed without ``#`` as ``name:count`` into pages of at most 67 bytes, with a
+``page/total`` marker at the start of each page.  ``/list active`` uses the
+same format and includes only channels that have a member or a message in the
+last seven days.  Plain ``/list`` keeps its original one-channel-per-message
+format.
+
+
+Getting a channel roster
+------------------------
+
+Use ``/who #channel`` (or ``/w #channel``) to list the members of a channel.
+Rosters are public and are split into pages of at most 67 bytes when needed.
+An unknown channel returns ``Channel #channel not found``.
+
 
 Installing
 ==========

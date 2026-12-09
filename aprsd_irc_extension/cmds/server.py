@@ -9,6 +9,7 @@ import time
 
 import aprsd
 import click
+import sqlalchemy as sa
 from aprsd import cli_helper, packets
 from aprsd import threads as aprsd_threads
 from aprsd.client.client import APRSDClient
@@ -44,7 +45,9 @@ LOG = logging.getLogger("APRSD")
 
 SERVER_COMMANDS = {
     "/list": {"cmd": "list",
-              "desc": "/list or /ls - list all channels"},
+              "desc": "/list, /ls, /list compact, /ls c, /list active"},
+    "/who": {"cmd": "who",
+             "desc": "/who #channel or /w #channel - channel members"},
     "/ping": {"cmd": "ping",
               "desc": "/ping - ping the server"},
     "/me": {"cmd": "me",
@@ -55,7 +58,9 @@ SERVER_COMMANDS = {
 
 SERVER_SHORT_COMMANDS = {
     "/ls": {"cmd": "list",
-            "desc": "/list or /ls - list all channels"},
+            "desc": "/list, /ls, /list compact, /ls c, /list active"},
+    "/w": {"cmd": "who",
+           "desc": "/who #channel or /w #channel - channel members"},
 }
 
 CHANNEL_COMMANDS =  {
@@ -132,6 +137,43 @@ def _relay_lines(channel_name: str, fromcall: str, text: str, max_len: int) -> l
         lines.append(f"{continuation_prefix}{chunk}")
     lines.append(f"{final_prefix}{remaining}")
     return lines
+
+
+def _paged_lines(entries: list[str], prefix) -> list[str]:
+    """Pack entries into 67-byte pages using a page/total prefix."""
+    total = 1
+    while True:
+        pages = []
+        current = ""
+        for entry in entries:
+            page_number = len(pages) + 1
+            page_prefix = prefix(page_number, total)
+            candidate = f"{current} {entry}" if current else entry
+            if _utf8_len(page_prefix + candidate) <= 67:
+                current = candidate
+                continue
+            if not current:
+                raise ValueError("entry is too large for a 67-byte page")
+            pages.append(current)
+            current = entry
+        pages.append(current)
+        if len(pages) == total:
+            return [
+                f"{prefix(number, total)}{body}".rstrip()
+                for number, body in enumerate(pages, start=1)
+            ]
+        total = len(pages)
+
+
+def _compact_entries(channels) -> list[str]:
+    """Build the machine-parsable name:count entries for compact lists."""
+    entries = []
+    for channel in channels:
+        name = channel.name[1:] if channel.name.startswith("#") else channel.name
+        name = name.lower()
+        if re.fullmatch(r"[a-z0-9]{1,12}", name):
+            entries.append(f"{name}:{len(channel.users)}")
+    return entries
 
 
 def signal_handler(sig, frame):
@@ -269,17 +311,91 @@ class IRChannels:
         with self.lock:
             return self.data[id]
 
-    def list(self, packet) -> None:
-        """Send a list of channels and count of users in channel."""
-        channels = models.Channel.get_all_channels()
-        user = packet.from_call
-        for ch in channels:
-            pkt = packets.MessagePacket(
+    def _send_pages(self, user: str, lines: list[str]) -> None:
+        """Send pages with the same one-second spacing as channel joins."""
+        for index, line in enumerate(lines):
+            if index:
+                time.sleep(1)
+            tx.send(packets.MessagePacket(
                 from_call=CONF.callsign,
                 to_call=user,
-                message_text=f"Channel {ch.name} Users({len(ch.users)})",
+                message_text=line,
+            ))
+
+    def list(self, packet) -> None:
+        """Send a channel list, optionally packed for RF efficiency."""
+        message = packet.get("message_text") or ""
+        parts = message.split()
+        mode = parts[1].lower() if len(parts) > 1 else None
+        if mode not in ("compact", "c", "active"):
+            channels = models.Channel.get_all_channels()
+            user = packet.from_call
+            for ch in channels:
+                pkt = packets.MessagePacket(
+                    from_call=CONF.callsign,
+                    to_call=user,
+                    message_text=f"Channel {ch.name} Users({len(ch.users)})",
+                )
+                tx.send(pkt)
+            return
+
+        session = db_session.get_session()
+        try:
+            if mode == "active":
+                cutoff = models.utcnow() - datetime.timedelta(days=7)
+                channels = session.query(models.Channel).filter(
+                    models.Channel.users.any()
+                    | models.Channel.messages.any(
+                        models.ChannelMessages.timestamp >= cutoff,
+                    ),
+                ).all()
+            else:
+                channels = session.query(models.Channel).all()
+            entries = _compact_entries(channels)
+        finally:
+            session.remove()
+        if not entries:
+            return
+        lines = _paged_lines(entries, lambda page, total: f"{page}/{total} ")
+        self._send_pages(packet.from_call, lines)
+
+    def who(self, packet) -> None:
+        """Send a channel roster to any station."""
+        message = packet.get("message_text") or ""
+        parts = message.split()
+        if len(parts) < 2:
+            self._send_pages(packet.from_call, ["Usage: /who #channel"])
+            return
+
+        channel_name = parts[1]
+        if not channel_name.startswith("#"):
+            channel_name = f"#{channel_name}"
+        session = db_session.get_session()
+        try:
+            try:
+                channel = session.query(models.Channel).filter(
+                    sa.func.lower(models.Channel.name) == channel_name.lower(),
+                ).one()
+            except sa.orm.exc.NoResultFound:
+                channel = None
+            if channel:
+                members = [user.user for user in channel.users]
+                name = channel.name
+        finally:
+            session.remove()
+
+        if not channel:
+            self._send_pages(
+                packet.from_call,
+                [f"Channel {channel_name} not found"],
             )
-            tx.send(pkt)
+            return
+
+        lines = _paged_lines(
+            members,
+            lambda page, total: f"{page}/{total} {name} {len(members)}: ",
+        )
+        self._send_pages(packet.from_call, lines)
 
     def ping(self, packet) -> None:
         """Ping the server."""
@@ -428,22 +544,22 @@ class APRSDIRCProcessPacketThread(aprsd_threads.APRSDProcessPacketThread):
         return None
 
     def is_server_command(self, message):
-        for command in SERVER_COMMANDS:
-            if message.startswith(command):
-                return True
-        for command in SERVER_SHORT_COMMANDS:
-            if message.startswith(command):
-                return True
-        return False
+        msg_parts = message.split()
+        if not msg_parts:
+            return False
+        command_name = msg_parts[0]
+        if command_name in SERVER_COMMANDS:
+            return True
+        return command_name in SERVER_SHORT_COMMANDS
 
     def get_server_command(self, message):
-        for command in SERVER_COMMANDS:
-            if message.startswith(command):
-                return SERVER_COMMANDS[command]
-        for command in SERVER_SHORT_COMMANDS:
-            if message.startswith(command):
-                return SERVER_SHORT_COMMANDS[command]
-        return None
+        msg_parts = message.split()
+        if not msg_parts:
+            return None
+        command_name = msg_parts[0]
+        if command_name in SERVER_COMMANDS:
+            return SERVER_COMMANDS[command_name]
+        return SERVER_SHORT_COMMANDS.get(command_name)
 
     def _user_channel_count(self, user):
         """How many channels is a user in?"""
