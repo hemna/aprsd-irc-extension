@@ -165,7 +165,7 @@ class ChannelService:
         LOG.info(f"Adding message to channel {channel}")
         session = db_session.get_session()
         ch = models.Channel.find_by_name(session, channel)
-        ch.messages.append(models.ChannelMessages.new_message(pkt))
+        ch.messages.append(models.ChannelMessages.new_message(pkt, channel_name=ch.name))
         ch.save(session)
         session.remove()
         return channel

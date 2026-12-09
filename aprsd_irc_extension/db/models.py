@@ -1,5 +1,6 @@
 import datetime
 import logging
+import re
 
 import aprslib
 import sqlalchemy as sa
@@ -29,6 +30,54 @@ def utcnow() -> datetime.datetime:
 
 def _iso(value):
     return value.isoformat() if value else None
+
+
+def _iso_utc(value):
+    """Serialize a database timestamp as UTC ISO-8601 with a Z suffix."""
+    if not value:
+        return None
+    if value.tzinfo is not None:
+        value = value.astimezone(datetime.timezone.utc).replace(tzinfo=None)
+    return f"{value.isoformat()}Z"
+
+
+def _without_channel_prefix(text: str, channel_name: str) -> str:
+    """Remove a leading channel token and trailing APRS message number."""
+    text = re.sub(
+        r"\{[A-Za-z0-9]{1,5}(?:}[A-Za-z0-9]{2})?\s*$",
+        "",
+        text,
+    ).rstrip()
+    parts = text.split(maxsplit=1)
+    if channel_name and parts and parts[0].lower() == channel_name.lower():
+        return parts[1] if len(parts) > 1 else ""
+    return text
+
+
+def _parsed_message_fields(packet, channel_name: str) -> tuple[str, str]:
+    """Extract the sender and clean message text from a packet."""
+    raw = sanitize_message_text(packet.raw)
+    parsed = {}
+    try:
+        parsed = aprslib.parse(raw)
+    except Exception:
+        pass
+
+    from_call = parsed.get("from")
+    if not from_call:
+        from_call = getattr(packet, "from_call", None)
+        if not from_call and hasattr(packet, "get"):
+            from_call = packet.get("from_call")
+
+    text = parsed.get("message_text")
+    if text is None:
+        text = getattr(packet, "message_text", None)
+        if text is None and hasattr(packet, "get"):
+            text = packet.get("message_text")
+
+    if text is not None:
+        text = _without_channel_prefix(text, channel_name)
+    return from_call, text
 
 
 class Base(metaclass=DeclarativeMeta):
@@ -96,6 +145,21 @@ class Channel(Base):
                 Channel.name == name
             ).one()
             return channel
+        except sa.orm.exc.NoResultFound:
+            return None
+
+    @staticmethod
+    def get_channel_by_name(name: str) -> "Channel":
+        """Find a channel case-insensitively, with an optional leading '#'."""
+        if not name:
+            return None
+        if not name.startswith("#"):
+            name = f"#{name}"
+        session = db_session.get_session()
+        try:
+            return session.query(Channel).filter(
+                sa.func.lower(Channel.name) == name.lower()
+            ).one()
         except sa.orm.exc.NoResultFound:
             return None
 
@@ -173,21 +237,45 @@ class ChannelUsers(Base):
 class ChannelMessages(Base):
     __tablename__ = "channel_messages"
     __allow_unmapped__ = True
+    __table_args__ = (
+        sa.Index("ix_channel_messages_channel_id_id", "channel_id", "id"),
+    )
 
     id = sa.Column(sa.Integer, sa.Sequence('message_id_seq'), primary_key=True)
     channel_id = sa.Column(ForeignKey("channels.id"), nullable=False)
     channel: Mapped[Channel] = relationship(back_populates="messages")
     message = sa.Column(sa.Text, nullable=False)
     timestamp = sa.Column(sa.DateTime, server_default=sa.func.now(), nullable=False)
+    from_call = sa.Column(sa.Text, nullable=True)
+    text = sa.Column(sa.Text, nullable=True)
+    kind = sa.Column(sa.Text, nullable=True)
 
     def __repr__(self):
         return (f"<ChannelMessages(channel='{self.channel.name}', message='{self.message}', "
                 f"time='{self.timestamp}')>")
 
     @staticmethod
-    def new_message(packet: aprsd_packets.Packet) -> "ChannelMessages":
-        obj = ChannelMessages(message=sanitize_message_text(packet.raw))
+    def new_message(
+        packet: aprsd_packets.Packet,
+        channel_name: str = None,
+    ) -> "ChannelMessages":
+        from_call, text = _parsed_message_fields(packet, channel_name)
+        obj = ChannelMessages(
+            message=sanitize_message_text(packet.raw),
+            from_call=from_call,
+            text=text,
+            kind="message",
+        )
         return obj
+
+    def to_json(self):
+        return {
+            "id": self.id,
+            "ts": _iso_utc(self.timestamp),
+            "from": self.from_call,
+            "text": self.text,
+            "kind": self.kind,
+        }
 
     @property
     def packet(self):
