@@ -131,15 +131,17 @@ def test_new_member_gets_joined_at(db):
 
 def test_channel_json_exposes_joined_and_last_seen(db):
     add_member(db, "#a", "CALL1")
+    add_member(db, "#a", "CALL2")
     seen(db, "CALL1", last=hours_ago(1))
 
     details = models.Channel.find_by_name(db, "#a").to_json(
         include_messages=False,
     )["user_details"]
 
-    assert details[0]["user"] == "CALL1"
-    assert details[0]["joined_at"]
-    assert details[0]["last_seen"]
+    by_user = {d["user"]: d for d in details}
+    assert by_user["CALL1"]["joined_at"]
+    assert by_user["CALL1"]["last_seen"]
+    assert by_user["CALL2"]["last_seen"] is None
 
 
 def test_null_last_falls_back_to_created(db):
@@ -214,6 +216,16 @@ def test_me_includes_expiry_and_fits_67(db, sent):
     assert len(sent[0].message_text) <= 67
 
 
+def test_me_without_seen_row_omits_expiry(db, sent):
+    add_member(db, "#a", "CALL1")
+
+    server.APRSDIRCProcessPacketThread(
+        packet_queue=queue.Queue(),
+    ).process_our_message_packet(FakePacket("CALL1", "/me"))
+
+    assert [p.message_text for p in sent] == ["You are in 1 channels: #a"]
+
+
 def test_me_drops_expiry_when_it_would_exceed_67(db, sent):
     for name in ("#aaaaaaaaa", "#bbbbbbbbb", "#ccccccccc"):
         add_member(db, name, "CALL1")
@@ -225,3 +237,18 @@ def test_me_drops_expiry_when_it_would_exceed_67(db, sent):
 
     assert len(sent[0].message_text) <= 67
     assert "Idle drop" not in sent[0].message_text
+
+
+def test_me_shortens_when_channel_names_do_not_fit(db, sent):
+    for name in ("#aaaaaaaaaaaa", "#bbbbbbbbbbbb", "#cccccccccccc", "#dddddddddddd"):
+        add_member(db, name, "CALL1")
+    seen(db, "CALL1", last=hours_ago(1))
+
+    server.APRSDIRCProcessPacketThread(
+        packet_queue=queue.Queue(),
+    ).process_our_message_packet(FakePacket("CALL1", "/me"))
+
+    assert [p.message_text for p in sent] == [
+        "You are in 4 channels. /me #chan",
+    ]
+    assert len(sent[0].message_text) <= 67

@@ -63,10 +63,23 @@ class Channel(Base):
                 f"messages({len(self.messages.all())})>")
 
     def to_json(self, include_messages=True):
+        session = sa.orm.object_session(self) or db_session.get_session()
+        names = [u.user for u in self.users]
+        seen = {
+            row.callsign: row.last
+            for row in session.query(UserSeen).filter(UserSeen.callsign.in_(names))
+        }
         our_json = {
             "name": self.name,
-            "users": [u.user for u in self.users],
-            "user_details": [u.to_json() for u in self.users],
+            "users": names,
+            "user_details": [
+                {
+                    "user": user.user,
+                    "joined_at": _iso(user.joined_at),
+                    "last_seen": _iso(seen.get(user.user)),
+                }
+                for user in self.users
+            ],
             # "messages": [m.message for m in self.messages]
         }
         if include_messages:
@@ -155,14 +168,6 @@ class ChannelUsers(Base):
 
     def __repr__(self):
         return f"<ChannelUser(user='{self.user}', channel='{self.channel}')>"
-
-    def to_json(self) -> dict:
-        seen = UserSeen.find_by_callsign(self.user)
-        return {
-            "user": self.user,
-            "joined_at": _iso(self.joined_at),
-            "last_seen": _iso(seen.last) if seen else None,
-        }
 
 
 class ChannelMessages(Base):

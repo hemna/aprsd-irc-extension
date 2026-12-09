@@ -265,8 +265,11 @@ class IRChannels:
                 f"You are in {len(channel_names)} channels: {', '.join(channel_names)}"
             )
             expiry = self._expiry_message(username)
-            if expiry and len(message_text) + len(expiry) <= 67:
+            if len(message_text) + len(expiry) <= 67:
                 message_text += expiry
+            elif len(message_text) > 67:
+                # Too many channels to name in one APRS message.
+                message_text = f"You are in {len(channel_names)} channels. /me #chan"
 
             pkt = packets.MessagePacket(
                 from_call=CONF.callsign,
