@@ -172,3 +172,21 @@ def test_relay_max_len_is_configurable(db, sent):
         assert all(len(line.encode("utf-8")) <= 30 for line in lines)
     finally:
         conf.clear_override("relay_max_len", group="aprsd_irc_extension")
+
+
+def test_undersized_relay_max_len_does_not_abort_packet_processing(db, sent):
+    from oslo_config import cfg
+
+    conf = cfg.CONF
+    conf.set_override("relay_max_len", 1, group="aprsd_irc_extension")
+    try:
+        add_member(db, "#lounge", "WB4BOR-2")
+        add_member(db, "#lounge", "N0SAM")
+
+        relay("WB4BOR-2", "#lounge hello")
+
+        assert [(p.to_call, p.message_text) for p in sent] == [
+            ("WB4BOR-2", "Relay failed: relay_max_len is too small"),
+        ]
+    finally:
+        conf.clear_override("relay_max_len", group="aprsd_irc_extension")
