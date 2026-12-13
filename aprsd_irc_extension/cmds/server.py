@@ -437,6 +437,7 @@ class APRSDIRCProcessPacketThread(aprsd_threads.APRSDProcessPacketThread):
                 ))
                 return
 
+        channel_name = normalize_channel_name(channel_name)
         session = None
         try:
             if IRChannels().channel_exists(channel_name):
@@ -458,7 +459,7 @@ class APRSDIRCProcessPacketThread(aprsd_threads.APRSDProcessPacketThread):
             try:
                 ch = IRChannels().add_channel(channel_name)
             except InvalidChannelNameError as e:
-                LOG.error(f"Failed to add channel: {e}")
+                LOG.info(f"Failed to add channel: {e}")
                 tx.send(packets.MessagePacket(
                     from_call=CONF.callsign,
                     to_call=fromcall,

@@ -1,6 +1,7 @@
 """Tests for channel keep-alive and purge behaviour (issue 22)."""
 
 import datetime
+import logging
 import queue
 
 import pytest
@@ -252,3 +253,30 @@ def test_me_shortens_when_channel_names_do_not_fit(db, sent):
         "You are in 4 channels. /me #chan",
     ]
     assert len(sent[0].message_text) <= 67
+
+
+def test_join_without_hash_joins_the_channel(db, sent, caplog):
+    caplog.set_level(logging.INFO)
+
+    server.APRSDIRCProcessPacketThread(
+        packet_queue=queue.Queue(),
+    ).process_our_message_packet(FakePacket("KQ4ZDQ", "/join lounge"))
+
+    assert [p.message_text for p in sent] == [
+        "Welcome to channel #lounge",
+        "Use /leave #lounge to leave",
+    ]
+    assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
+
+
+def test_join_with_too_long_name_is_not_logged_as_error(db, sent, caplog):
+    caplog.set_level(logging.INFO)
+
+    server.APRSDIRCProcessPacketThread(
+        packet_queue=queue.Queue(),
+    ).process_our_message_packet(FakePacket("KQ4ZDQ", "/join #waytoolongname"))
+
+    assert [p.message_text for p in sent] == [
+        "Channel name must be 13 characters or less",
+    ]
+    assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
