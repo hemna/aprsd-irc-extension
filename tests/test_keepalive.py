@@ -1,4 +1,4 @@
-"""Tests for channel keep-alive and purge behaviour (issue 22)."""
+"""Tests for channel commands, keep-alive and purge behaviour (issues 22, 472)."""
 
 import datetime
 import logging
@@ -181,7 +181,8 @@ def test_slash_ping_replies_pong(db, sent):
     assert [p.message_text for p in sent] == ["Pong"]
 
 
-def test_implicit_channel_disabled_refuses_bare_message(db, sent, implicit_channel_off):
+def test_implicit_channel_disabled_refuses_bare_message(db, sent, implicit_channel_off, caplog):
+    caplog.set_level(logging.INFO)
     add_member(db, "#a", "CALL1")
     add_member(db, "#a", "CALL2")
 
@@ -190,6 +191,7 @@ def test_implicit_channel_disabled_refuses_bare_message(db, sent, implicit_chann
     ).process_our_message_packet(FakePacket("CALL1", "hello there"))
 
     assert [p.message_text for p in sent] == ["Channel name must start with #"]
+    assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
 
 
 def test_implicit_channel_enabled_relays_bare_message(db, sent):

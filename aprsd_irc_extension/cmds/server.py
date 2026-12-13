@@ -443,14 +443,6 @@ class APRSDIRCProcessPacketThread(aprsd_threads.APRSDProcessPacketThread):
             if IRChannels().channel_exists(channel_name):
                 session = db_session.get_session()
                 ch = models.Channel.find_by_name(session, channel_name)
-        except InvalidChannelNameError as e:
-            LOG.error(f"Failed to add channel: {e}")
-            tx.send(packets.MessagePacket(
-                from_call=CONF.callsign,
-                to_call=fromcall,
-                message_text="Channel name must start with #",
-            ))
-            return
         finally:
             if session:
                 session.remove()
@@ -585,7 +577,7 @@ class APRSDIRCProcessPacketThread(aprsd_threads.APRSDProcessPacketThread):
                     session.remove()
                     return
                 else:
-                    LOG.error(f"Failed to get channel: {e}")
+                    LOG.info(f"Failed to get channel: {e}")
                     tx.send(packets.MessagePacket(
                         from_call=CONF.callsign,
                         to_call=fromcall,
