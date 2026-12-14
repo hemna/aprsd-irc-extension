@@ -3,6 +3,7 @@
 import datetime
 import importlib.util
 from pathlib import Path
+from types import SimpleNamespace
 
 import aprslib
 import pytest
@@ -69,6 +70,20 @@ def test_add_message_leaves_text_without_channel_prefix_for_implicit_message(db)
 
     assert row.from_call == "K1SMP"
     assert row.text == "hello there"
+
+
+def test_new_message_falls_back_to_packet_when_raw_does_not_parse(db):
+    packet = SimpleNamespace(
+        raw="not a packet",
+        from_call="K1SMP",
+        message_text="#Lounge hello from the packet{7",
+    )
+
+    row = models.ChannelMessages.new_message(packet, channel_name="#lounge")
+
+    assert row.from_call == "K1SMP"
+    assert row.text == "hello from the packet"
+    assert row.message == "not a packet"
 
 
 def test_channel_messages_to_json_uses_contract_shape(db):

@@ -54,8 +54,8 @@ def _without_channel_prefix(text: str, channel_name: str) -> str:
     return text
 
 
-def _parsed_message_fields(packet, channel_name: str) -> tuple[str, str]:
-    """Extract the sender and clean message text from a packet."""
+def _parsed_message_fields(packet, channel_name: str) -> tuple[str, str, str]:
+    """Return the sanitized raw packet, sender and clean message text."""
     raw = sanitize_message_text(packet.raw)
     parsed = {}
     try:
@@ -66,18 +66,14 @@ def _parsed_message_fields(packet, channel_name: str) -> tuple[str, str]:
     from_call = parsed.get("from")
     if not from_call:
         from_call = getattr(packet, "from_call", None)
-        if not from_call and hasattr(packet, "get"):
-            from_call = packet.get("from_call")
 
     text = parsed.get("message_text")
     if text is None:
         text = getattr(packet, "message_text", None)
-        if text is None and hasattr(packet, "get"):
-            text = packet.get("message_text")
 
     if text is not None:
         text = _without_channel_prefix(text, channel_name)
-    return from_call, text
+    return raw, from_call, text
 
 
 class Base(metaclass=DeclarativeMeta):
@@ -259,9 +255,9 @@ class ChannelMessages(Base):
         packet: aprsd_packets.Packet,
         channel_name: str = None,
     ) -> "ChannelMessages":
-        from_call, text = _parsed_message_fields(packet, channel_name)
+        raw, from_call, text = _parsed_message_fields(packet, channel_name)
         obj = ChannelMessages(
-            message=sanitize_message_text(packet.raw),
+            message=raw,
             from_call=from_call,
             text=text,
             kind="message",
