@@ -437,12 +437,22 @@ class APRSDIRCProcessPacketThread(aprsd_threads.APRSDProcessPacketThread):
                 ))
                 return
 
-        channel_name = normalize_channel_name(channel_name)
+        # Only /join takes a bare name; /leave keeps refusing one.
+        if command_name in ("/join", "/j"):
+            channel_name = normalize_channel_name(channel_name)
         session = None
         try:
             if IRChannels().channel_exists(channel_name):
                 session = db_session.get_session()
                 ch = models.Channel.find_by_name(session, channel_name)
+        except InvalidChannelNameError as e:
+            LOG.info(f"Failed to add channel: {e}")
+            tx.send(packets.MessagePacket(
+                from_call=CONF.callsign,
+                to_call=fromcall,
+                message_text=str(e),
+            ))
+            return
         finally:
             if session:
                 session.remove()

@@ -41,4 +41,3 @@ jobs:
       - name: Test
         working-directory: repo
         run: pytest -q
-

@@ -31,7 +31,7 @@ text in the message body:
 This will join you to the default channel of #lounge.  You can then chat with others in that channel by
 sending messages to the channel.
 
-The leading ``#`` is optional: ``/join lounge`` joins ``#lounge`` too.
+The leading ``#`` is optional with ``/join``: ``/join lounge`` joins ``#lounge`` too.
 
 Using the IRC server
 ====================
