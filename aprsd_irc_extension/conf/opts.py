@@ -36,7 +36,7 @@ LIST_OPTS_FUNC_NAME = "list_opts"
 
 def _tupleize(dct):
     """Take the dict of options and convert to the 2-tuple format."""
-    return [(key, val) for key, val in dct.items()]
+    return list(dct.items())
 
 
 def list_opts():
