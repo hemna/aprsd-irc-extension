@@ -6,7 +6,6 @@ Create Date: 2026-12-09 03:40:00.000000
 
 """
 
-import re
 from collections.abc import Sequence
 from typing import Union
 
@@ -26,11 +25,6 @@ INDEX_NAME = "ix_channel_messages_channel_id_id"
 def _clean_text(text: str, channel_name: str) -> str:
     """Keep this migration's parser independent of future model changes."""
     text = text.split("\x00", 1)[0].rstrip("\u00c0").strip()
-    text = re.sub(
-        r"\{[A-Za-z0-9]{1,5}(?:}[A-Za-z0-9]{2})?\s*$",
-        "",
-        text,
-    ).rstrip()
     parts = text.split(maxsplit=1)
     if channel_name and parts and parts[0].lower() == channel_name.lower():
         return parts[1] if len(parts) > 1 else ""

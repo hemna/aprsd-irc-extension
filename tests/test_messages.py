@@ -76,7 +76,7 @@ def test_new_message_falls_back_to_packet_when_raw_does_not_parse(db):
     packet = SimpleNamespace(
         raw="not a packet",
         from_call="K1SMP",
-        message_text="#Lounge hello from the packet{7",
+        message_text="#Lounge hello from the packet",
     )
 
     row = models.ChannelMessages.new_message(packet, channel_name="#lounge")

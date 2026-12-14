@@ -1,6 +1,5 @@
 import datetime
 import logging
-import re
 
 import aprslib
 import sqlalchemy as sa
@@ -42,12 +41,7 @@ def _iso_utc(value):
 
 
 def _without_channel_prefix(text: str, channel_name: str) -> str:
-    """Remove a leading channel token and trailing APRS message number."""
-    text = re.sub(
-        r"\{[A-Za-z0-9]{1,5}(?:}[A-Za-z0-9]{2})?\s*$",
-        "",
-        text,
-    ).rstrip()
+    """Remove a leading channel token; aprslib already removed the message number."""
     parts = text.split(maxsplit=1)
     if channel_name and parts and parts[0].lower() == channel_name.lower():
         return parts[1] if len(parts) > 1 else ""
