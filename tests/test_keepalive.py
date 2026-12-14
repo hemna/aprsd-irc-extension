@@ -1,6 +1,7 @@
-"""Tests for channel keep-alive and purge behaviour (issue 22)."""
+"""Tests for channel commands, keep-alive and purge behaviour (issue 22, GlitchTip APRSD-IRC-2B)."""
 
 import datetime
+import logging
 import queue
 
 import pytest
@@ -180,7 +181,8 @@ def test_slash_ping_replies_pong(db, sent):
     assert [p.message_text for p in sent] == ["Pong"]
 
 
-def test_implicit_channel_disabled_refuses_bare_message(db, sent, implicit_channel_off):
+def test_implicit_channel_disabled_refuses_bare_message(db, sent, implicit_channel_off, caplog):
+    caplog.set_level(logging.INFO)
     add_member(db, "#a", "CALL1")
     add_member(db, "#a", "CALL2")
 
@@ -189,6 +191,8 @@ def test_implicit_channel_disabled_refuses_bare_message(db, sent, implicit_chann
     ).process_our_message_packet(FakePacket("CALL1", "hello there"))
 
     assert [p.message_text for p in sent] == ["Channel name must start with #"]
+    assert "Failed to get channel: Channel name must start with #" in info_messages(caplog)
+    assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
 
 
 def test_implicit_channel_enabled_relays_bare_message(db, sent):
@@ -252,3 +256,95 @@ def test_me_shortens_when_channel_names_do_not_fit(db, sent):
         "You are in 4 channels. /me #chan",
     ]
     assert len(sent[0].message_text) <= 67
+
+
+def info_messages(caplog):
+    return [r.getMessage() for r in caplog.records if r.levelno == logging.INFO]
+
+
+def test_join_without_hash_joins_the_channel(db, sent, caplog):
+    caplog.set_level(logging.INFO)
+
+    server.APRSDIRCProcessPacketThread(
+        packet_queue=queue.Queue(),
+    ).process_our_message_packet(FakePacket("KQ4ZDQ", "/join lounge"))
+
+    assert [p.message_text for p in sent] == [
+        "Welcome to channel #lounge",
+        "Use /leave #lounge to leave",
+    ]
+    assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
+
+
+def test_join_with_hash_still_joins_the_channel(db, sent, caplog):
+    caplog.set_level(logging.INFO)
+
+    server.APRSDIRCProcessPacketThread(
+        packet_queue=queue.Queue(),
+    ).process_our_message_packet(FakePacket("KQ4ZDQ", "/join #lounge"))
+
+    assert [p.message_text for p in sent] == [
+        "Welcome to channel #lounge",
+        "Use /leave #lounge to leave",
+    ]
+    assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
+
+
+def test_leave_without_hash_is_refused_and_creates_nothing(db, sent, caplog):
+    caplog.set_level(logging.INFO)
+    add_member(db, "#lounge", "CALL1")
+
+    server.APRSDIRCProcessPacketThread(
+        packet_queue=queue.Queue(),
+    ).process_our_message_packet(FakePacket("CALL1", "/leave lounge"))
+
+    assert [p.message_text for p in sent] == ["Channel name must start with #"]
+    assert not [c for c in server.IRChannels() if c == "lounge"]
+    assert "CALL1" in [u.user for u in models.Channel.find_by_name(db, "#lounge").users]
+    assert "Failed to add channel: Channel name must start with #" in info_messages(caplog)
+    assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
+
+
+def test_join_with_too_long_name_is_not_logged_as_error(db, sent, caplog):
+    caplog.set_level(logging.INFO)
+
+    server.APRSDIRCProcessPacketThread(
+        packet_queue=queue.Queue(),
+    ).process_our_message_packet(FakePacket("KQ4ZDQ", "/join #waytoolongname"))
+
+    assert [p.message_text for p in sent] == [
+        "Channel name must be 13 characters or less",
+    ]
+    assert "Failed to add channel: Channel name must be 13 characters or less" in info_messages(caplog)
+    assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
+
+
+def test_message_to_channel_user_has_not_joined_is_not_logged_as_error(db, sent, caplog):
+    caplog.set_level(logging.INFO)
+    add_member(db, "#a", "CALL2")
+
+    server.APRSDIRCProcessPacketThread(
+        packet_queue=queue.Queue(),
+    ).process_our_message_packet(FakePacket("CALL1", "#a hello"))
+
+    assert [p.message_text for p in sent] == [
+        "CALL1 not in channel #a",
+        "Send /join #a to join channel",
+    ]
+    assert "CALL1 not in channel #a" in info_messages(caplog)
+    assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
+
+
+def test_message_to_missing_channel_is_not_logged_as_error(db, sent, caplog):
+    caplog.set_level(logging.INFO)
+
+    server.APRSDIRCProcessPacketThread(
+        packet_queue=queue.Queue(),
+    ).process_our_message_packet(FakePacket("CALL1", "#nope hello"))
+
+    assert [p.message_text for p in sent] == [
+        "Channel #nope not found",
+        "Use /join #nope to create it",
+    ]
+    assert "Channel #nope not found" in info_messages(caplog)
+    assert not [r for r in caplog.records if r.levelno >= logging.ERROR]

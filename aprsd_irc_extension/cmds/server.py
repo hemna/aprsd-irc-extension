@@ -437,17 +437,20 @@ class APRSDIRCProcessPacketThread(aprsd_threads.APRSDProcessPacketThread):
                 ))
                 return
 
+        # Only /join takes a bare name; /leave keeps refusing one.
+        if command_name in ("/join", "/j"):
+            channel_name = normalize_channel_name(channel_name)
         session = None
         try:
             if IRChannels().channel_exists(channel_name):
                 session = db_session.get_session()
                 ch = models.Channel.find_by_name(session, channel_name)
         except InvalidChannelNameError as e:
-            LOG.error(f"Failed to add channel: {e}")
+            LOG.info(f"Failed to add channel: {e}")
             tx.send(packets.MessagePacket(
                 from_call=CONF.callsign,
                 to_call=fromcall,
-                message_text="Channel name must start with #",
+                message_text=str(e),
             ))
             return
         finally:
@@ -458,7 +461,7 @@ class APRSDIRCProcessPacketThread(aprsd_threads.APRSDProcessPacketThread):
             try:
                 ch = IRChannels().add_channel(channel_name)
             except InvalidChannelNameError as e:
-                LOG.error(f"Failed to add channel: {e}")
+                LOG.info(f"Failed to add channel: {e}")
                 tx.send(packets.MessagePacket(
                     from_call=CONF.callsign,
                     to_call=fromcall,
@@ -584,7 +587,7 @@ class APRSDIRCProcessPacketThread(aprsd_threads.APRSDProcessPacketThread):
                     session.remove()
                     return
                 else:
-                    LOG.error(f"Failed to get channel: {e}")
+                    LOG.info(f"Failed to get channel: {e}")
                     tx.send(packets.MessagePacket(
                         from_call=CONF.callsign,
                         to_call=fromcall,
@@ -602,7 +605,7 @@ class APRSDIRCProcessPacketThread(aprsd_threads.APRSDProcessPacketThread):
                         found = True
 
                 if not found:
-                    LOG.error(f"{fromcall} not in channel {channel_name}")
+                    LOG.info(f"{fromcall} not in channel {channel_name}")
                     tx.send(packets.MessagePacket(
                         from_call=CONF.callsign,
                         to_call=fromcall,
@@ -627,7 +630,7 @@ class APRSDIRCProcessPacketThread(aprsd_threads.APRSDProcessPacketThread):
                 session.remove()
                 ChannelService.add_message(ch.name, packet)
             else:
-                LOG.error(f"Channel {channel_name} not found")
+                LOG.info(f"Channel {channel_name} not found")
                 tx.send(packets.MessagePacket(
                     from_call=CONF.callsign,
                     to_call=fromcall,
