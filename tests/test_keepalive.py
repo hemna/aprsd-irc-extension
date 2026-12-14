@@ -1,4 +1,4 @@
-"""Tests for channel commands, keep-alive and purge behaviour (issues 22, 472)."""
+"""Tests for channel commands, keep-alive and purge behaviour (issue 22, GlitchTip APRSD-IRC-2B)."""
 
 import datetime
 import logging
@@ -280,5 +280,34 @@ def test_join_with_too_long_name_is_not_logged_as_error(db, sent, caplog):
 
     assert [p.message_text for p in sent] == [
         "Channel name must be 13 characters or less",
+    ]
+    assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
+
+
+def test_message_to_channel_user_has_not_joined_is_not_logged_as_error(db, sent, caplog):
+    caplog.set_level(logging.INFO)
+    add_member(db, "#a", "CALL2")
+
+    server.APRSDIRCProcessPacketThread(
+        packet_queue=queue.Queue(),
+    ).process_our_message_packet(FakePacket("CALL1", "#a hello"))
+
+    assert [p.message_text for p in sent] == [
+        "CALL1 not in channel #a",
+        "Send /join #a to join channel",
+    ]
+    assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
+
+
+def test_message_to_missing_channel_is_not_logged_as_error(db, sent, caplog):
+    caplog.set_level(logging.INFO)
+
+    server.APRSDIRCProcessPacketThread(
+        packet_queue=queue.Queue(),
+    ).process_our_message_packet(FakePacket("CALL1", "#nope hello"))
+
+    assert [p.message_text for p in sent] == [
+        "Channel #nope not found",
+        "Use /join #nope to create it",
     ]
     assert not [r for r in caplog.records if r.levelno >= logging.ERROR]

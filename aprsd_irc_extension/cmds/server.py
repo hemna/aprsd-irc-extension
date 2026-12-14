@@ -595,7 +595,7 @@ class APRSDIRCProcessPacketThread(aprsd_threads.APRSDProcessPacketThread):
                         found = True
 
                 if not found:
-                    LOG.error(f"{fromcall} not in channel {channel_name}")
+                    LOG.info(f"{fromcall} not in channel {channel_name}")
                     tx.send(packets.MessagePacket(
                         from_call=CONF.callsign,
                         to_call=fromcall,
@@ -620,7 +620,7 @@ class APRSDIRCProcessPacketThread(aprsd_threads.APRSDProcessPacketThread):
                 session.remove()
                 ChannelService.add_message(ch.name, packet)
             else:
-                LOG.error(f"Channel {channel_name} not found")
+                LOG.info(f"Channel {channel_name} not found")
                 tx.send(packets.MessagePacket(
                     from_call=CONF.callsign,
                     to_call=fromcall,
