@@ -191,6 +191,7 @@ def test_implicit_channel_disabled_refuses_bare_message(db, sent, implicit_chann
     ).process_our_message_packet(FakePacket("CALL1", "hello there"))
 
     assert [p.message_text for p in sent] == ["Channel name must start with #"]
+    assert "Failed to get channel: Channel name must start with #" in info_messages(caplog)
     assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
 
 
@@ -257,6 +258,10 @@ def test_me_shortens_when_channel_names_do_not_fit(db, sent):
     assert len(sent[0].message_text) <= 67
 
 
+def info_messages(caplog):
+    return [r.getMessage() for r in caplog.records if r.levelno == logging.INFO]
+
+
 def test_join_without_hash_joins_the_channel(db, sent, caplog):
     caplog.set_level(logging.INFO)
 
@@ -296,6 +301,7 @@ def test_leave_without_hash_is_refused_and_creates_nothing(db, sent, caplog):
     assert [p.message_text for p in sent] == ["Channel name must start with #"]
     assert not [c for c in server.IRChannels() if c == "lounge"]
     assert "CALL1" in [u.user for u in models.Channel.find_by_name(db, "#lounge").users]
+    assert "Failed to add channel: Channel name must start with #" in info_messages(caplog)
     assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
 
 
@@ -309,6 +315,7 @@ def test_join_with_too_long_name_is_not_logged_as_error(db, sent, caplog):
     assert [p.message_text for p in sent] == [
         "Channel name must be 13 characters or less",
     ]
+    assert "Failed to add channel: Channel name must be 13 characters or less" in info_messages(caplog)
     assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
 
 
@@ -324,6 +331,7 @@ def test_message_to_channel_user_has_not_joined_is_not_logged_as_error(db, sent,
         "CALL1 not in channel #a",
         "Send /join #a to join channel",
     ]
+    assert "CALL1 not in channel #a" in info_messages(caplog)
     assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
 
 
@@ -338,4 +346,5 @@ def test_message_to_missing_channel_is_not_logged_as_error(db, sent, caplog):
         "Channel #nope not found",
         "Use /join #nope to create it",
     ]
+    assert "Channel #nope not found" in info_messages(caplog)
     assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
