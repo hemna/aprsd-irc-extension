@@ -146,12 +146,9 @@ class Channel(Base):
         if not name.startswith("#"):
             name = f"#{name}"
         session = db_session.get_session()
-        try:
-            return session.query(Channel).filter(
-                sa.func.lower(Channel.name) == name.lower()
-            ).one()
-        except sa.orm.exc.NoResultFound:
-            return None
+        return session.query(Channel).filter(
+            sa.func.lower(Channel.name) == name.lower()
+        ).first()
 
     @staticmethod
     def create_channel(name: str) -> "Channel":

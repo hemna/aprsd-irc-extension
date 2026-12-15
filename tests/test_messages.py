@@ -116,6 +116,12 @@ def test_channel_lookup_ignores_case_and_optional_hash(db):
     assert models.Channel.get_channel_by_name("#LOUNGE") is channel
     assert models.Channel.get_channel_by_name("missing") is None
 
+    # create-channel can leave "#Lounge" next to "#lounge"; lookup must not raise
+    db.add(models.Channel(name="#Lounge"))
+    db.commit()
+
+    assert models.Channel.get_channel_by_name("lounge").name.lower() == "#lounge"
+
 
 def test_channel_id_and_id_are_indexed_together(db):
     indexes = sa.inspect(db.get_bind()).get_indexes("channel_messages")
