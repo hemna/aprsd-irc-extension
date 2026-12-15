@@ -259,14 +259,6 @@ class ChannelService:
         session = db_session.get_session()
         try:
             ch = models.Channel.find_by_name(session, channel)
-            if not ch:
-                LOG.info(f"Channel {channel} not found")
-                tx.send(packets.MessagePacket(
-                    from_call=CONF.callsign,
-                    to_call=user,
-                    message_text=f"Channel {channel} not found",
-                ))
-                return
             if text is None:
                 message_text = (
                     f"{channel} topic: {ch.topic}"
