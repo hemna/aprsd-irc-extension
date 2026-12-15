@@ -177,6 +177,25 @@ def test_uppercase_channel_name_is_lowered_and_listed(db, sent):
     assert [packet.message_text for packet in sent] == ["1/1 lounge:0"]
 
 
+def test_create_channel_refuses_a_name_outside_the_compact_grammar(db):
+    with pytest.raises(ValueError):
+        models.Channel.create_channel("#café")
+    assert models.Channel.get_all_channels() == []
+
+    assert models.Channel.create_channel("#Lounge").name == "#lounge"
+
+
+def test_legacy_channel_name_is_not_dropped_from_compact_lists(db, sent):
+    add_member(db, "#café", "CALL1")
+
+    send("/list compact")
+    assert [packet.message_text for packet in sent] == ["1/1 café:1"]
+
+    sent.clear()
+    send("/list active")
+    assert [packet.message_text for packet in sent] == ["1/1 café:1"]
+
+
 def test_who_is_public_and_case_insensitive(db, sent):
     expected = {"K1SMP", "N0SAM-7", "W2TST-9", "KC9DMO", "WB4BOR-2"}
     for callsign in expected:

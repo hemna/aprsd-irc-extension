@@ -115,9 +115,7 @@ def _compact_entries(channels) -> list[str]:
     entries = []
     for channel in channels:
         name = channel.name[1:] if channel.name.startswith("#") else channel.name
-        name = name.lower()
-        if re.fullmatch(r"[a-z0-9]{1,12}", name):
-            entries.append(f"{name}:{len(channel.users)}")
+        entries.append(f"{name.lower()}:{len(channel.users)}")
     return entries
 
 
