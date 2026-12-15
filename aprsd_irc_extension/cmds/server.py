@@ -1,4 +1,5 @@
 import datetime
+import hashlib
 import logging
 import os
 import re
@@ -102,20 +103,56 @@ def _paged_lines(entries: list[str], prefix) -> list[str]:
             pages.append(current)
             current = entry
         pages.append(current)
+        lines = [
+            f"{prefix(number, total)}{body}".rstrip()
+            for number, body in enumerate(pages, start=1)
+        ]
         if len(pages) == total:
-            return [
-                f"{prefix(number, total)}{body}".rstrip()
-                for number, body in enumerate(pages, start=1)
-            ]
+            if any(_utf8_len(line) > 67 for line in lines):
+                raise ValueError("entry is too large for a 67-byte page")
+            return lines
         total = len(pages)
+
+
+COMPACT_NAME_RE = re.compile(r"^[a-z0-9]{1,12}$")
+
+
+def _compact_bare_name(name: str) -> str:
+    lowered = name.lower()
+    return lowered[1:] if lowered.startswith("#") else lowered
+
+
+def _compact_token(name: str, salt: int = 0) -> str:
+    """Return a grammar-safe compact-list token for any stored channel name."""
+    bare = _compact_bare_name(name)
+    if COMPACT_NAME_RE.fullmatch(bare):
+        return bare
+    seed = name.lower() if not salt else f"{name.lower()}:{salt}"
+    digest = hashlib.sha1(seed.encode("utf-8")).hexdigest()[:11]
+    return f"l{digest}"
 
 
 def _compact_entries(channels) -> list[str]:
     """Build the machine-parsable name:count entries for compact lists."""
+    channels = list(channels)
+    used = set()
+    for channel in channels:
+        bare = _compact_bare_name(channel.name)
+        if COMPACT_NAME_RE.fullmatch(bare):
+            used.add(bare)
     entries = []
     for channel in channels:
-        name = channel.name[1:] if channel.name.startswith("#") else channel.name
-        entries.append(f"{name.lower()}:{len(channel.users)}")
+        bare = _compact_bare_name(channel.name)
+        if COMPACT_NAME_RE.fullmatch(bare):
+            token = bare
+        else:
+            salt = 0
+            token = _compact_token(channel.name, salt)
+            while token in used:
+                salt += 1
+                token = _compact_token(channel.name, salt)
+        used.add(token)
+        entries.append(f"{token}:{len(channel.users)}")
     return entries
 
 
@@ -328,7 +365,7 @@ class IRChannels:
                 channel = None
             if channel:
                 members = [user.user for user in channel.users]
-                name = channel.name
+                name = f"#{_compact_token(channel.name)}"
         finally:
             session.remove()
 

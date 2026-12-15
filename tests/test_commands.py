@@ -189,11 +189,58 @@ def test_legacy_channel_name_is_not_dropped_from_compact_lists(db, sent):
     add_member(db, "#café", "CALL1")
 
     send("/list compact")
-    assert [packet.message_text for packet in sent] == ["1/1 café:1"]
+    lines = [packet.message_text for packet in sent]
+    assert len(lines) == 1
+    assert list(compact_entries(lines).values()) == [1]
 
     sent.clear()
     send("/list active")
-    assert [packet.message_text for packet in sent] == ["1/1 café:1"]
+    lines = [packet.message_text for packet in sent]
+    assert len(lines) == 1
+    assert list(compact_entries(lines).values()) == [1]
+
+
+def test_oversized_legacy_channel_name_stays_within_page_budget(db, sent):
+    add_channel(db, "#good")
+    add_member(db, "#" + "a" * 70, "CALL1")
+
+    send("/list compact")
+
+    lines = [packet.message_text for packet in sent]
+    assert all(len(line.encode("utf-8")) <= 67 for line in lines)
+    entries = compact_entries(lines)
+    assert len(entries) == 2
+    assert entries["good"] == 0
+    assert sorted(entries.values()) == [0, 1]
+
+
+def test_oversized_legacy_channel_name_alone_does_not_crash(db, sent):
+    add_member(db, "#" + "a" * 70, "CALL1")
+
+    send("/list compact")
+
+    lines = [packet.message_text for packet in sent]
+    assert all(len(line.encode("utf-8")) <= 67 for line in lines)
+    assert list(compact_entries(lines).values()) == [1]
+
+
+def test_paged_lines_rejects_an_oversized_entry_after_the_first():
+    with pytest.raises(ValueError):
+        server._paged_lines(
+            ["a" * 30, "b" * 70],
+            lambda page, total: f"{page}/{total} ",
+        )
+
+
+def test_who_legacy_channel_name_stays_within_page_budget(db, sent):
+    add_member(db, "#" + "a" * 70, "CALL1")
+
+    send("/who #" + "a" * 70)
+
+    lines = [packet.message_text for packet in sent]
+    assert lines
+    assert all(len(line.encode("utf-8")) <= 67 for line in lines)
+    assert lines[0].endswith(": CALL1")
 
 
 def test_who_is_public_and_case_insensitive(db, sent):
