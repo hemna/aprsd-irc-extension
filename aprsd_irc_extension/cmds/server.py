@@ -1,6 +1,8 @@
 import datetime
+import hashlib
 import logging
 import os
+import re
 import signal
 import sys
 import threading
@@ -43,7 +45,9 @@ LOG = logging.getLogger("APRSD")
 
 SERVER_COMMANDS = {
     "/list": {"cmd": "list",
-              "desc": "/list or /ls - list all channels"},
+              "desc": "/list, /ls, /list compact, /ls c, /list active"},
+    "/who": {"cmd": "who",
+             "desc": "/who #channel or /w #channel - channel members"},
     "/ping": {"cmd": "ping",
               "desc": "/ping - ping the server"},
     "/me": {"cmd": "me",
@@ -54,7 +58,9 @@ SERVER_COMMANDS = {
 
 SERVER_SHORT_COMMANDS = {
     "/ls": {"cmd": "list",
-            "desc": "/list or /ls - list all channels"},
+            "desc": "/list, /ls, /list compact, /ls c, /list active"},
+    "/w": {"cmd": "who",
+           "desc": "/who #channel or /w #channel - channel members"},
 }
 
 CHANNEL_COMMANDS =  {
@@ -74,6 +80,73 @@ CHANNEL_SHORT_COMMANDS = {
 MAX_CHANNEL_NAME_SIZE = 13
 
 
+def _utf8_len(text: str) -> int:
+    return len(text.encode("utf-8"))
+
+
+def _paged_lines(entries: list[str], prefix) -> list[str]:
+    """Pack entries into 67-byte pages using a page/total prefix."""
+    total = 1
+    while True:
+        pages = []
+        current = ""
+        for entry in entries:
+            page_number = len(pages) + 1
+            page_prefix = prefix(page_number, total)
+            candidate = f"{current} {entry}" if current else entry
+            if _utf8_len(page_prefix + candidate) <= 67:
+                current = candidate
+                continue
+            if not current:
+                raise ValueError("entry is too large for a 67-byte page")
+            pages.append(current)
+            current = entry
+        pages.append(current)
+        lines = [
+            f"{prefix(number, total)}{body}".rstrip()
+            for number, body in enumerate(pages, start=1)
+        ]
+        if len(pages) == total:
+            if any(_utf8_len(line) > 67 for line in lines):
+                raise ValueError("entry is too large for a 67-byte page")
+            return lines
+        total = len(pages)
+
+
+COMPACT_NAME_RE = re.compile(r"^[a-z0-9]{1,12}$")
+
+
+def _compact_bare_name(name: str) -> str:
+    lowered = name.lower()
+    return lowered[1:] if lowered.startswith("#") else lowered
+
+
+def _compact_token(name: str, salt: int = 0) -> str:
+    """Return a grammar-safe compact-list token for any stored channel name."""
+    bare = _compact_bare_name(name)
+    if salt == 0 and COMPACT_NAME_RE.fullmatch(bare):
+        return bare
+    seed = name.lower() if not salt else f"{name.lower()}:{salt}"
+    digest = hashlib.sha1(seed.encode("utf-8")).hexdigest()[:11]
+    return f"l{digest}"
+
+
+def _compact_entries(channels) -> list[str]:
+    """Build the machine-parsable name:count entries for compact lists."""
+    channels = list(channels)
+    used = set()
+    entries = []
+    for channel in channels:
+        salt = 0
+        token = _compact_token(channel.name, salt)
+        while token in used:
+            salt += 1
+            token = _compact_token(channel.name, salt)
+        used.add(token)
+        entries.append(f"{token}:{len(channel.users)}")
+    return entries
+
+
 def signal_handler(sig, frame):
     click.echo("signal_handler: called")
     aprsd_threads.APRSDThreadList().stop_all()
@@ -91,6 +164,24 @@ def signal_handler(sig, frame):
 
 class InvalidChannelNameError(Exception):
     pass
+
+
+def _validated_channel_name(name: str) -> str:
+    name = normalize_channel_name(name)
+    if not name:
+        raise InvalidChannelNameError(
+            "Channel name must not be empty.")
+    if not name.startswith("#"):
+        raise InvalidChannelNameError(
+            "Channel name must start with #")
+    name = name.lower()
+    if len(name) > MAX_CHANNEL_NAME_SIZE:
+        raise InvalidChannelNameError(
+            f"Channel name must be {MAX_CHANNEL_NAME_SIZE} characters or less")
+    if not re.fullmatch(r"[a-z0-9]{1,12}", name[1:]):
+        raise InvalidChannelNameError(
+            "Channel name must be lowercase letters and digits only")
+    return name
 
 
 class ChannelService:
@@ -209,17 +300,101 @@ class IRChannels:
         with self.lock:
             return self.data[id]
 
-    def list(self, packet) -> None:
-        """Send a list of channels and count of users in channel."""
-        channels = models.Channel.get_all_channels()
-        user = packet.from_call
-        for ch in channels:
-            pkt = packets.MessagePacket(
+    def _send_pages(self, user: str, lines: list[str]) -> None:
+        """Send pages with the same one-second spacing as channel joins."""
+        for index, line in enumerate(lines):
+            if index:
+                time.sleep(1)
+            tx.send(packets.MessagePacket(
                 from_call=CONF.callsign,
                 to_call=user,
-                message_text=f"Channel {ch.name} Users({len(ch.users)})",
+                message_text=line,
+            ))
+
+    def list(self, packet) -> None:
+        """Send a channel list, optionally packed for RF efficiency."""
+        message = packet.get("message_text") or ""
+        parts = message.split()
+        mode = parts[1].lower() if len(parts) > 1 else None
+        if mode not in ("compact", "c", "active"):
+            channels = models.Channel.get_all_channels()
+            user = packet.from_call
+            for ch in channels:
+                pkt = packets.MessagePacket(
+                    from_call=CONF.callsign,
+                    to_call=user,
+                    message_text=f"Channel {ch.name} Users({len(ch.users)})",
+                )
+                tx.send(pkt)
+            return
+
+        session = db_session.get_session()
+        try:
+            if mode == "active":
+                cutoff = models.utcnow() - datetime.timedelta(days=7)
+                channels = session.query(models.Channel).filter(
+                    models.Channel.users.any()
+                    | models.Channel.messages.any(
+                        models.ChannelMessages.timestamp >= cutoff,
+                    ),
+                ).all()
+            else:
+                channels = session.query(models.Channel).all()
+            entries = _compact_entries(channels)
+        finally:
+            session.remove()
+        if not entries:
+            if mode == "active":
+                self._send_pages(
+                    packet.from_call,
+                    ["No channels active in the last 7 days"],
+                )
+            return
+        lines = _paged_lines(entries, lambda page, total: f"{page}/{total} ")
+        self._send_pages(packet.from_call, lines)
+
+    def who(self, packet) -> None:
+        """Send a channel roster to any station."""
+        message = packet.get("message_text") or ""
+        parts = message.split()
+        if len(parts) < 2:
+            self._send_pages(packet.from_call, ["Usage: /who #channel"])
+            return
+
+        channel_name = parts[1]
+        if not channel_name.startswith("#"):
+            channel_name = f"#{channel_name}"
+        session = db_session.get_session()
+        try:
+            channels = session.query(models.Channel).order_by(
+                models.Channel.name,
+            ).all()
+            matches = [
+                channel for channel in channels
+                if channel.name.lower() == channel_name.lower()
+            ]
+            channel = next(
+                (match for match in matches if match.name == channel_name),
+                matches[0] if matches else None,
             )
-            tx.send(pkt)
+            if channel:
+                members = [user.user for user in channel.users]
+                name = f"#{_compact_token(channel.name)}"
+        finally:
+            session.remove()
+
+        if not channel:
+            self._send_pages(
+                packet.from_call,
+                [f"Channel {channel_name} not found"],
+            )
+            return
+
+        lines = _paged_lines(
+            members,
+            lambda page, total: f"{page}/{total} {name} {len(members)}: ",
+        )
+        self._send_pages(packet.from_call, lines)
 
     def ping(self, packet) -> None:
         """Ping the server."""
@@ -305,20 +480,7 @@ class IRChannels:
             ))
 
     def add_channel(self, name: str):
-        name = normalize_channel_name(name)
-        if not name:
-            raise InvalidChannelNameError(
-                "Channel name must not be empty.")
-        if not name.startswith("#"):
-            raise InvalidChannelNameError(
-                "Channel name must start with #")
-        if len(name) > MAX_CHANNEL_NAME_SIZE:
-            raise InvalidChannelNameError(
-                f"Channel name must be {MAX_CHANNEL_NAME_SIZE} characters or less")
-        if not name[1:].isalnum():
-            raise InvalidChannelNameError(
-                "Channel name must be alphanumeric only")
-        name = name.lower()
+        name = _validated_channel_name(name)
         if name not in self.data:
             models.Channel.create_channel(name)
             # initialize w/o users
@@ -368,22 +530,22 @@ class APRSDIRCProcessPacketThread(aprsd_threads.APRSDProcessPacketThread):
         return None
 
     def is_server_command(self, message):
-        for command in SERVER_COMMANDS:
-            if message.startswith(command):
-                return True
-        for command in SERVER_SHORT_COMMANDS:
-            if message.startswith(command):
-                return True
-        return False
+        msg_parts = message.split()
+        if not msg_parts:
+            return False
+        command_name = msg_parts[0]
+        if command_name in SERVER_COMMANDS:
+            return True
+        return command_name in SERVER_SHORT_COMMANDS
 
     def get_server_command(self, message):
-        for command in SERVER_COMMANDS:
-            if message.startswith(command):
-                return SERVER_COMMANDS[command]
-        for command in SERVER_SHORT_COMMANDS:
-            if message.startswith(command):
-                return SERVER_SHORT_COMMANDS[command]
-        return None
+        msg_parts = message.split()
+        if not msg_parts:
+            return None
+        command_name = msg_parts[0]
+        if command_name in SERVER_COMMANDS:
+            return SERVER_COMMANDS[command_name]
+        return SERVER_SHORT_COMMANDS.get(command_name)
 
     def _user_channel_count(self, user):
         """How many channels is a user in?"""
@@ -442,6 +604,8 @@ class APRSDIRCProcessPacketThread(aprsd_threads.APRSDProcessPacketThread):
             channel_name = normalize_channel_name(channel_name)
         session = None
         try:
+            if command_name in ("/join", "/j"):
+                channel_name = _validated_channel_name(channel_name)
             if IRChannels().channel_exists(channel_name):
                 session = db_session.get_session()
                 ch = models.Channel.find_by_name(session, channel_name)

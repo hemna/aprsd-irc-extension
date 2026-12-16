@@ -1,5 +1,6 @@
 import datetime
 import logging
+import re
 
 import aprslib
 import sqlalchemy as sa
@@ -152,6 +153,12 @@ class Channel(Base):
 
     @staticmethod
     def create_channel(name: str) -> "Channel":
+        name = name.lower()
+        if not re.fullmatch(r"#[a-z0-9]{1,12}", name):
+            raise ValueError(
+                f"Invalid channel name {name!r}: expected # and 1-12 lowercase "
+                "letters or digits",
+            )
         session = db_session.get_session()
         channel = Channel(name=name)
         session.add(channel)
