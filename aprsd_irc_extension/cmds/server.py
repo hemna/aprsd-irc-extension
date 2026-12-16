@@ -124,7 +124,7 @@ def _compact_bare_name(name: str) -> str:
 def _compact_token(name: str, salt: int = 0) -> str:
     """Return a grammar-safe compact-list token for any stored channel name."""
     bare = _compact_bare_name(name)
-    if COMPACT_NAME_RE.fullmatch(bare):
+    if salt == 0 and COMPACT_NAME_RE.fullmatch(bare):
         return bare
     seed = name.lower() if not salt else f"{name.lower()}:{salt}"
     digest = hashlib.sha1(seed.encode("utf-8")).hexdigest()[:11]
@@ -135,21 +135,13 @@ def _compact_entries(channels) -> list[str]:
     """Build the machine-parsable name:count entries for compact lists."""
     channels = list(channels)
     used = set()
-    for channel in channels:
-        bare = _compact_bare_name(channel.name)
-        if COMPACT_NAME_RE.fullmatch(bare):
-            used.add(bare)
     entries = []
     for channel in channels:
-        bare = _compact_bare_name(channel.name)
-        if COMPACT_NAME_RE.fullmatch(bare):
-            token = bare
-        else:
-            salt = 0
+        salt = 0
+        token = _compact_token(channel.name, salt)
+        while token in used:
+            salt += 1
             token = _compact_token(channel.name, salt)
-            while token in used:
-                salt += 1
-                token = _compact_token(channel.name, salt)
         used.add(token)
         entries.append(f"{token}:{len(channel.users)}")
     return entries

@@ -212,6 +212,20 @@ def test_legacy_channel_name_is_not_dropped_from_compact_lists(db, sent):
     assert list(compact_entries(lines).values()) == [1]
 
 
+def test_compact_list_keeps_case_variant_channels_distinct(db, sent):
+    add_member(db, "#Lounge", "CALL1")
+    add_member(db, "#lounge", "CALL2")
+
+    send("/list compact")
+
+    lines = [packet.message_text for packet in sent]
+    entries = compact_entries(lines)
+    assert len(entries) == 2
+    assert sorted(entries.values()) == [1, 1]
+    assert "lounge" in entries
+    assert all(len(line.encode("utf-8")) <= 67 for line in lines)
+
+
 def test_oversized_legacy_channel_name_stays_within_page_budget(db, sent):
     add_channel(db, "#good")
     add_member(db, "#" + "a" * 70, "CALL1")
