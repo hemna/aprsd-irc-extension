@@ -138,6 +138,20 @@ def test_read_reply_stays_within_67_bytes_for_max_topic(db, sent):
     assert len(sent[-1].message_text.encode()) <= 67
 
 
+def test_read_reply_stays_within_67_bytes_for_legacy_multibyte_channel_name(db, sent):
+    name = "#" + "é" * 12
+    assert len(name.encode()) == 25
+    add_member(db, name, "CALL1")
+    models.Channel.find_by_name(db, name).topic = "x" * 40
+    db.commit()
+
+    process(f"/topic {name}")
+
+    reply = sent[-1].message_text
+    assert reply == f"{name} topic: {'x' * 34}"
+    assert len(reply.encode()) <= 67
+
+
 def test_multibyte_channel_name_over_13_bytes_is_rejected(db, sent):
     name = "#" + "é" * 12
 

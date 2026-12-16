@@ -265,6 +265,8 @@ class ChannelService:
                     if ch.topic
                     else f"{channel} has no topic"
                 )
+                while len(message_text.encode()) > 67:
+                    message_text = message_text[:-1]
                 tx.send(packets.MessagePacket(
                     from_call=CONF.callsign,
                     to_call=user,
