@@ -8,6 +8,7 @@ import pytest
 import sqlalchemy as sa
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
+from alembic.script import ScriptDirectory
 from oslo_config import cfg
 
 from aprsd_irc_extension.cmds import server
@@ -269,12 +270,12 @@ def test_help_lists_topic_command(db, sent):
 
 
 def test_migration_adds_nullable_topic_column():
-    path = (
-        pathlib.Path(server.__file__).resolve().parents[1]
-        / "db"
-        / "versions"
-        / "3c9e7a1f5b2d_add_topic_to_channels.py"
-    )
+    versions = pathlib.Path(server.__file__).resolve().parents[1] / "db" / "versions"
+    script = ScriptDirectory(str(versions.parent))
+    assert script.get_heads() == ["3c9e7a1f5b2d"]
+    assert script.get_revision("3c9e7a1f5b2d").down_revision == "c4a8f1d2e3b4"
+
+    path = versions / "3c9e7a1f5b2d_add_topic_to_channels.py"
     spec = importlib.util.spec_from_file_location("topic_migration", path)
     migration = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(migration)
