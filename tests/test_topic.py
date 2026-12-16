@@ -138,6 +138,50 @@ def test_read_reply_stays_within_67_bytes_for_max_topic(db, sent):
     assert len(sent[-1].message_text.encode()) <= 67
 
 
+def test_multibyte_channel_name_over_13_bytes_is_rejected(db, sent):
+    name = "#" + "é" * 12
+
+    process(f"/join {name}")
+
+    assert [p.message_text for p in sent] == [
+        "Channel name must be 13 bytes or less",
+    ]
+    assert models.Channel.find_by_name(db, name) is None
+    assert name not in server.IRChannels().data
+
+
+def test_multibyte_channel_name_reply_stays_within_67_bytes(db, sent):
+    name = "#" + "é" * 6
+    assert len(name.encode()) == 13
+    server.IRChannels().add_channel(name)
+    add_member(db, name, "CALL1")
+    topic = "x" * 40
+
+    process(f"/topic {name} {topic}")
+    process(f"/topic {name}")
+
+    assert sent[-1].message_text == f"{name} topic: {topic}"
+    assert len(sent[-1].message_text.encode()) <= 67
+
+
+def test_topic_prefix_commands_do_not_dispatch_as_topic(db, sent):
+    add_member(db, "#lounge", "CALL1")
+
+    process("/topics #lounge hello", from_call="CALL2")
+    process("/topical #lounge hello", from_call="CALL2")
+
+    assert models.Channel.find_by_name(db, "#lounge").topic is None
+    assert "#topics" not in server.IRChannels().data
+    assert "#topical" not in server.IRChannels().data
+
+
+def test_topic_prefix_command_does_not_create_channel(db, sent):
+    process("/topical #lounge hello")
+
+    assert models.Channel.find_by_name(db, "#lounge") is None
+    assert "#lounge" not in server.IRChannels().data
+
+
 def test_topic_over_40_bytes_is_rejected(db, sent):
     add_member(db, "#lounge", "CALL1")
 

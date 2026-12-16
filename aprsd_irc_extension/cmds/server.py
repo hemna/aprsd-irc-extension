@@ -553,23 +553,21 @@ class APRSDIRCProcessPacketThread(aprsd_threads.APRSDProcessPacketThread):
 
     def is_channel_command(self, message):
         msg_parts = message.split()
-        for command in CHANNEL_COMMANDS:
-            if message.startswith(command):
-                return True
-        for command in CHANNEL_SHORT_COMMANDS:
-            if msg_parts[0] == command:
-                return True
-        return False
+        if not msg_parts:
+            return False
+        return (
+            msg_parts[0] in CHANNEL_COMMANDS
+            or msg_parts[0] in CHANNEL_SHORT_COMMANDS
+        )
 
     def get_channel_command(self, message):
         msg_parts = message.split()
-        for command in CHANNEL_COMMANDS:
-            if message.startswith(command):
-                return CHANNEL_COMMANDS[command]
-        for command in CHANNEL_SHORT_COMMANDS:
-            if msg_parts[0] == command:
-                return CHANNEL_SHORT_COMMANDS[command]
-        return None
+        if not msg_parts:
+            return None
+        return (
+            CHANNEL_COMMANDS.get(msg_parts[0])
+            or CHANNEL_SHORT_COMMANDS.get(msg_parts[0])
+        )
 
     def is_server_command(self, message):
         msg_parts = message.split()
