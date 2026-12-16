@@ -10,7 +10,6 @@ import time
 
 import aprsd
 import click
-import sqlalchemy as sa
 from aprsd import cli_helper, packets
 from aprsd import threads as aprsd_threads
 from aprsd.client.client import APRSDClient
@@ -173,6 +172,24 @@ def signal_handler(sig, frame):
 
 class InvalidChannelNameError(Exception):
     pass
+
+
+def _validated_channel_name(name: str) -> str:
+    name = normalize_channel_name(name)
+    if not name:
+        raise InvalidChannelNameError(
+            "Channel name must not be empty.")
+    if not name.startswith("#"):
+        raise InvalidChannelNameError(
+            "Channel name must start with #")
+    name = name.lower()
+    if len(name) > MAX_CHANNEL_NAME_SIZE:
+        raise InvalidChannelNameError(
+            f"Channel name must be {MAX_CHANNEL_NAME_SIZE} characters or less")
+    if not re.fullmatch(r"[a-z0-9]{1,12}", name[1:]):
+        raise InvalidChannelNameError(
+            "Channel name must be lowercase letters and digits only")
+    return name
 
 
 class ChannelService:
@@ -357,12 +374,17 @@ class IRChannels:
             channel_name = f"#{channel_name}"
         session = db_session.get_session()
         try:
-            try:
-                channel = session.query(models.Channel).filter(
-                    sa.func.lower(models.Channel.name) == channel_name.lower(),
-                ).one()
-            except sa.orm.exc.NoResultFound:
-                channel = None
+            channels = session.query(models.Channel).order_by(
+                models.Channel.name,
+            ).all()
+            matches = [
+                channel for channel in channels
+                if channel.name.lower() == channel_name.lower()
+            ]
+            channel = next(
+                (match for match in matches if match.name == channel_name),
+                matches[0] if matches else None,
+            )
             if channel:
                 members = [user.user for user in channel.users]
                 name = f"#{_compact_token(channel.name)}"
@@ -466,22 +488,7 @@ class IRChannels:
             ))
 
     def add_channel(self, name: str):
-        name = normalize_channel_name(name)
-        if not name:
-            raise InvalidChannelNameError(
-                "Channel name must not be empty.")
-        if not name.startswith("#"):
-            raise InvalidChannelNameError(
-                "Channel name must start with #")
-        name = name.lower()
-        if len(name) > MAX_CHANNEL_NAME_SIZE:
-            raise InvalidChannelNameError(
-                f"Channel name must be {MAX_CHANNEL_NAME_SIZE} characters or less")
-        # Same grammar as the compact list, so no channel can be joined and
-        # then go missing from /list compact.
-        if not re.fullmatch(r"[a-z0-9]{1,12}", name[1:]):
-            raise InvalidChannelNameError(
-                "Channel name must be lowercase letters and digits only")
+        name = _validated_channel_name(name)
         if name not in self.data:
             models.Channel.create_channel(name)
             # initialize w/o users
@@ -605,6 +612,8 @@ class APRSDIRCProcessPacketThread(aprsd_threads.APRSDProcessPacketThread):
             channel_name = normalize_channel_name(channel_name)
         session = None
         try:
+            if command_name in ("/join", "/j"):
+                channel_name = _validated_channel_name(channel_name)
             if IRChannels().channel_exists(channel_name):
                 session = db_session.get_session()
                 ch = models.Channel.find_by_name(session, channel_name)

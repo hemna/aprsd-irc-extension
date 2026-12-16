@@ -169,6 +169,18 @@ def test_join_refuses_a_name_the_compact_list_cannot_show(db, sent):
     assert models.Channel.get_all_channels() == []
 
 
+def test_join_refuses_a_stored_legacy_channel_name(db, sent):
+    add_member(db, "#café", "CALL1")
+
+    send("/join #café")
+
+    assert [packet.message_text for packet in sent] == [
+        "Channel name must be lowercase letters and digits only",
+    ]
+    channel = models.Channel.find_by_name(db, "#café")
+    assert [user.user for user in channel.users] == ["CALL1"]
+
+
 def test_uppercase_channel_name_is_lowered_and_listed(db, sent):
     server.IRChannels().add_channel("#Lounge")
 
@@ -255,6 +267,35 @@ def test_who_is_public_and_case_insensitive(db, sent):
     assert lines[0].startswith("1/1 #lounge 5: ")
     assert set(lines[0].split(": ", 1)[1].split()) == expected
     assert all(len(line.encode("utf-8")) <= 67 for line in lines)
+
+
+def test_who_finds_a_stored_legacy_uppercase_channel(db, sent):
+    add_member(db, "#CAFÉ", "CALL1")
+
+    send("/who #CAFÉ")
+
+    lines = [packet.message_text for packet in sent]
+    assert len(lines) == 1
+    assert lines[0].startswith("1/1 #l")
+    assert lines[0].endswith(" 1: CALL1")
+
+
+def test_who_handles_stored_case_variants_without_crashing(db, sent):
+    add_member(db, "#Lounge", "CALL1")
+    add_member(db, "#lounge", "CALL2")
+
+    send("/who #Lounge")
+
+    assert [packet.message_text for packet in sent] == [
+        "1/1 #lounge 1: CALL1",
+    ]
+
+    sent.clear()
+    send("/who #LOUNGE")
+
+    lines = [packet.message_text for packet in sent]
+    assert len(lines) == 1
+    assert lines[0].startswith("1/1 #lounge 1: ")
 
 
 def test_who_alias_returns_the_same_roster(db, sent):
