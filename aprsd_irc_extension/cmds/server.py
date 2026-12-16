@@ -81,6 +81,13 @@ CHANNEL_SHORT_COMMANDS = {
 
 MAX_CHANNEL_NAME_SIZE = 13
 TOPIC_MAX_BYTES = 40
+MAX_MESSAGE_BYTES = 67
+
+
+def bounded_message_text(text: str) -> str:
+    while len(text.encode()) > MAX_MESSAGE_BYTES:
+        text = text[:-1]
+    return text
 
 
 def _utf8_len(text: str) -> int:
@@ -265,12 +272,10 @@ class ChannelService:
                     if ch.topic
                     else f"{channel} has no topic"
                 )
-                while len(message_text.encode()) > 67:
-                    message_text = message_text[:-1]
                 tx.send(packets.MessagePacket(
                     from_call=CONF.callsign,
                     to_call=user,
-                    message_text=message_text,
+                    message_text=bounded_message_text(message_text),
                 ))
                 return
             if not any(u.user == user for u in ch.users):
@@ -278,7 +283,9 @@ class ChannelService:
                 tx.send(packets.MessagePacket(
                     from_call=CONF.callsign,
                     to_call=user,
-                    message_text=f"{user} not in channel {channel}",
+                    message_text=bounded_message_text(
+                        f"{user} not in channel {channel}",
+                    ),
                 ))
                 return
             if len(text.encode()) > TOPIC_MAX_BYTES:
@@ -669,7 +676,9 @@ class APRSDIRCProcessPacketThread(aprsd_threads.APRSDProcessPacketThread):
                 tx.send(packets.MessagePacket(
                     from_call=CONF.callsign,
                     to_call=fromcall,
-                    message_text=f"Channel {channel_name} not found",
+                    message_text=bounded_message_text(
+                        f"Channel {channel_name} not found",
+                    ),
                 ))
                 return
             try:

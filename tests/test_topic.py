@@ -152,6 +152,31 @@ def test_read_reply_stays_within_67_bytes_for_legacy_multibyte_channel_name(db, 
     assert len(reply.encode()) <= 67
 
 
+def test_not_found_reply_stays_within_67_bytes_for_long_unknown_channel_name(
+    db,
+    sent,
+):
+    process(f"/topic #{'a' * 55}")
+
+    reply = sent[-1].message_text
+    assert len(reply.encode()) <= 67
+
+
+def test_non_member_reply_stays_within_67_bytes_for_legacy_multibyte_channel_name(
+    db,
+    sent,
+):
+    name = "#" + "\U0001f600" * 12
+    assert len(name) == 13
+    add_member(db, name, "CALL1")
+
+    process(f"/topic {name} new topic", from_call="CALL2")
+
+    reply = sent[-1].message_text
+    assert len(reply.encode()) <= 67
+    assert models.Channel.find_by_name(db, name).topic is None
+
+
 def test_multibyte_channel_name_over_13_bytes_is_rejected(db, sent):
     name = "#" + "é" * 12
 
