@@ -313,9 +313,9 @@ def test_join_with_too_long_name_is_not_logged_as_error(db, sent, caplog):
     ).process_our_message_packet(FakePacket("KQ4ZDQ", "/join #waytoolongname"))
 
     assert [p.message_text for p in sent] == [
-        "Channel name must be 13 bytes or less",
+        "Channel name must be 13 characters or less",
     ]
-    assert "Failed to add channel: Channel name must be 13 bytes or less" in info_messages(caplog)
+    assert "Failed to add channel: Channel name must be 13 characters or less" in info_messages(caplog)
     assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
 
 

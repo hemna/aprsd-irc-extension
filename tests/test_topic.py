@@ -183,7 +183,7 @@ def test_multibyte_channel_name_over_13_bytes_is_rejected(db, sent):
     process(f"/join {name}")
 
     assert [p.message_text for p in sent] == [
-        "Channel name must be 13 bytes or less",
+        "Channel name must be lowercase letters and digits only",
     ]
     assert models.Channel.find_by_name(db, name) is None
     assert name not in server.IRChannels().data
@@ -192,7 +192,6 @@ def test_multibyte_channel_name_over_13_bytes_is_rejected(db, sent):
 def test_multibyte_channel_name_reply_stays_within_67_bytes(db, sent):
     name = "#" + "é" * 6
     assert len(name.encode()) == 13
-    server.IRChannels().add_channel(name)
     add_member(db, name, "CALL1")
     topic = "x" * 40
 
@@ -256,6 +255,11 @@ def test_list_output_does_not_include_topic(db, sent):
     process("/list")
 
     assert [p.message_text for p in sent] == ["Channel #lounge Users(1)"]
+
+    sent.clear()
+    process("/list active")
+
+    assert [p.message_text for p in sent] == ["1/1 lounge:1"]
 
 
 def test_help_lists_topic_command(db, sent):
