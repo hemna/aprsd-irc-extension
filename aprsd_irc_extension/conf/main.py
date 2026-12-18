@@ -33,7 +33,13 @@ irc_opts = [
         default=True,
         help="Send messages without a #channel prefix to the user's only "
         "channel. When false, a #channel prefix is required.",
-    )
+    ),
+    cfg.IntOpt(
+        "relay_max_len",
+        default=67,
+        min=1,
+        help="Maximum UTF-8 byte length of a relayed channel message.",
+    ),
 ]
 
 ALL_OPTS = irc_opts
