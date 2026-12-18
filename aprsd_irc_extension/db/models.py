@@ -86,6 +86,7 @@ class Channel(Base):
 
     id = sa.Column(sa.Integer, sa.Sequence('channel_id_seq'), primary_key=True)
     name = sa.Column(sa.Text, nullable=False)
+    topic = sa.Column(sa.Text, nullable=True)
     messages: Mapped[list["ChannelMessages"]] = relationship(
         order_by="desc(ChannelMessages.timestamp)",
         back_populates="channel",
@@ -111,6 +112,7 @@ class Channel(Base):
         }
         our_json = {
             "name": self.name,
+            "topic": self.topic,
             "users": names,
             "user_details": [
                 {

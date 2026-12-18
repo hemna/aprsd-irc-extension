@@ -68,6 +68,8 @@ CHANNEL_COMMANDS =  {
               "desc": "/join #channel or /j #channel - Join a channel"},
     "/leave": {"cmd": "leave",
                "desc": "/leave #channel or /l #channel - Leave a channel"},
+    "/topic": {"cmd": "topic",
+               "desc": "/topic #channel [text] - Show or set the channel topic"},
 }
 
 CHANNEL_SHORT_COMMANDS = {
@@ -78,6 +80,14 @@ CHANNEL_SHORT_COMMANDS = {
 }
 
 MAX_CHANNEL_NAME_SIZE = 13
+TOPIC_MAX_BYTES = 40
+MAX_MESSAGE_BYTES = 67
+
+
+def bounded_message_text(text: str) -> str:
+    while len(text.encode()) > MAX_MESSAGE_BYTES:
+        text = text[:-1]
+    return text
 
 
 def _utf8_len(text: str) -> int:
@@ -304,6 +314,47 @@ class ChannelService:
                 message_text=f"not in channel {channel}",
             )
             tx.send(pkt)
+
+    @staticmethod
+    def topic(channel: str, user: str, text: str = None) -> None:
+        """Show or set a channel's topic."""
+        session = db_session.get_session()
+        try:
+            ch = models.Channel.find_by_name(session, channel)
+            if text is None:
+                message_text = (
+                    f"{channel} topic: {ch.topic}"
+                    if ch.topic
+                    else f"{channel} has no topic"
+                )
+                tx.send(packets.MessagePacket(
+                    from_call=CONF.callsign,
+                    to_call=user,
+                    message_text=bounded_message_text(message_text),
+                ))
+                return
+            if not any(u.user == user for u in ch.users):
+                LOG.info(f"{user} not in channel {channel}")
+                tx.send(packets.MessagePacket(
+                    from_call=CONF.callsign,
+                    to_call=user,
+                    message_text=bounded_message_text(
+                        f"{user} not in channel {channel}",
+                    ),
+                ))
+                return
+            if len(text.encode()) > TOPIC_MAX_BYTES:
+                LOG.info(f"Topic for {channel} from {user} is too long")
+                tx.send(packets.MessagePacket(
+                    from_call=CONF.callsign,
+                    to_call=user,
+                    message_text=f"Topic must be {TOPIC_MAX_BYTES} bytes or less",
+                ))
+                return
+            ch.topic = text
+            ch.save(session)
+        finally:
+            session.remove()
 
     @staticmethod
     def add_message(channel: str, pkt: packets.MessagePacket) -> models.Channel:
@@ -566,23 +617,21 @@ class APRSDIRCProcessPacketThread(aprsd_threads.APRSDProcessPacketThread):
 
     def is_channel_command(self, message):
         msg_parts = message.split()
-        for command in CHANNEL_COMMANDS:
-            if message.startswith(command):
-                return True
-        for command in CHANNEL_SHORT_COMMANDS:
-            if msg_parts[0] == command:
-                return True
-        return False
+        if not msg_parts:
+            return False
+        return (
+            msg_parts[0] in CHANNEL_COMMANDS
+            or msg_parts[0] in CHANNEL_SHORT_COMMANDS
+        )
 
     def get_channel_command(self, message):
         msg_parts = message.split()
-        for command in CHANNEL_COMMANDS:
-            if message.startswith(command):
-                return CHANNEL_COMMANDS[command]
-        for command in CHANNEL_SHORT_COMMANDS:
-            if msg_parts[0] == command:
-                return CHANNEL_SHORT_COMMANDS[command]
-        return None
+        if not msg_parts:
+            return None
+        return (
+            CHANNEL_COMMANDS.get(msg_parts[0])
+            or CHANNEL_SHORT_COMMANDS.get(msg_parts[0])
+        )
 
     def is_server_command(self, message):
         msg_parts = message.split()
@@ -622,7 +671,7 @@ class APRSDIRCProcessPacketThread(aprsd_threads.APRSDProcessPacketThread):
         LOG.info(f"User {user} is in {count} channels")
         return count, found
 
-    def process_channel_command(self, packet, command_name, channel_name):
+    def process_channel_command(self, packet, command_name, channel_name, topic_text=None):
         fromcall = packet.from_call
         message = packet.get("message_text")
         ch = None
@@ -677,6 +726,16 @@ class APRSDIRCProcessPacketThread(aprsd_threads.APRSDProcessPacketThread):
                 session.remove()
 
         if not ch:
+            if command_name == "/topic":
+                LOG.info(f"Channel {channel_name} not found")
+                tx.send(packets.MessagePacket(
+                    from_call=CONF.callsign,
+                    to_call=fromcall,
+                    message_text=bounded_message_text(
+                        f"Channel {channel_name} not found",
+                    ),
+                ))
+                return
             try:
                 ch = IRChannels().add_channel(channel_name)
             except InvalidChannelNameError as e:
@@ -712,18 +771,22 @@ class APRSDIRCProcessPacketThread(aprsd_threads.APRSDProcessPacketThread):
 
         svc = ChannelService
         cmd = getattr(svc, cmd_dict["cmd"])
-        cmd(channel_name, fromcall)
+        if cmd_dict["cmd"] == "topic":
+            cmd(channel_name, fromcall, topic_text)
+        else:
+            cmd(channel_name, fromcall)
         return
 
     def process_irc_command(self, packet):
         message = packet.get("message_text")
-        msg_parts = message.split()
+        msg_parts = message.split(None, 2)
         command_name = msg_parts[0]
         try:
             channel_name = msg_parts[1].lower()
         except IndexError:
             channel_name = None
-        self.process_channel_command(packet, command_name, channel_name)
+        topic_text = msg_parts[2] if len(msg_parts) > 2 else None
+        self.process_channel_command(packet, command_name, channel_name, topic_text)
 
     def process_server_command(self, packet):
         fromcall = packet.from_call
