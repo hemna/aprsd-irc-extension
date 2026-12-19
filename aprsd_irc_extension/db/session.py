@@ -89,6 +89,11 @@ def upgrade_db_schema(engine):
     ini_path = os.path.dirname(aprsd_irc_extension.__file__) + "/alembic.ini"
     LOG.info(f"Using alembic.ini {ini_path}")
     alembic_cfg = Config(ini_path)
+    alembic_cfg.set_main_option(
+        "script_location",
+        os.path.join(os.path.dirname(ini_path), "db"),
+    )
+    alembic_cfg.attributes["connection"] = engine
     command.upgrade(alembic_cfg, "head")
     LOG.info("DB schema upgraded")
 

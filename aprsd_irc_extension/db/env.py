@@ -1,20 +1,12 @@
 import logging
 import os
 import sys
-from pathlib import Path
 
-import aprsd
 from alembic import context
-from aprsd.log import log
 from oslo_config import cfg
 from sqlalchemy import engine_from_config, pool
 
 from aprsd_irc_extension.db.models import Base
-
-home = str(Path.home())
-DEFAULT_CONFIG_DIR = f"{home}/.config/aprsd/"
-DEFAULT_CONFIG_FILE = f"{home}/.config/aprsd/aprsd.conf"
-
 
 CONF = cfg.CONF
 LOG = logging.getLogger("APRSD")
@@ -46,15 +38,6 @@ sys.path.insert(0, folder)
 # config_file = context.get_x_argument(as_dictionary=True).get('config_file')
 # if not config_file:
 print(sys.argv)
-config_file = [DEFAULT_CONFIG_FILE]
-CONF(
-    [], project='aprsd',
-    version=aprsd.__version__,
-    default_config_files=config_file,
-)
-log.setup_logging()
-# python_logging.captureWarnings(True)
-CONF.log_opt_values(LOG, logging.DEBUG)
 
 
 def get_url():
@@ -98,16 +81,16 @@ def run_migrations_online():
     and associate a connection with the context.
 
     """
-    url = get_url()
-    # connectable = create_engine(url)
-    # context.config.set_main_option('sqlalchemy.url', url)
-    context.config.set_section_option(config.config_ini_section,
-                                      "sqlalchemy.url", url)
-    connectable = engine_from_config(
-        config.get_section(config.config_ini_section),
-        prefix="sqlalchemy.",
-        poolclass=pool.NullPool,
-    )
+    connectable = config.attributes.get("connection")
+    if connectable is None:
+        url = get_url()
+        context.config.set_section_option(config.config_ini_section,
+                                          "sqlalchemy.url", url)
+        connectable = engine_from_config(
+            config.get_section(config.config_ini_section),
+            prefix="sqlalchemy.",
+            poolclass=pool.NullPool,
+        )
 
     with connectable.connect() as connection:
         context.configure(
