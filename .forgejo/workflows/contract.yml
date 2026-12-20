@@ -16,10 +16,14 @@ jobs:
         env:
           FORGEJO_TOKEN: ${{ secrets.FORGEJO_TOKEN }}
         run: |
-          url="${{ github.server_url }}/${{ github.repository_owner }}/foreman/raw/branch/master/lib/repo_contract.py"
-          if [ -n "$FORGEJO_TOKEN" ]; then
-            curl -fsSL -H "Authorization: token $FORGEJO_TOKEN" "$url" -o /tmp/repo_contract.py
-          else
-            curl -fsSL "$url" -o /tmp/repo_contract.py
-          fi
+          base="${{ github.server_url }}/${{ github.repository_owner }}/foreman/raw/branch"
+          fetch() {
+            if [ -n "$FORGEJO_TOKEN" ]; then
+              curl -fsSL -H "Authorization: token $FORGEJO_TOKEN" "$1" -o /tmp/repo_contract.py
+            else
+              curl -fsSL "$1" -o /tmp/repo_contract.py
+            fi
+          }
+          # foreman#290 carries the checker until it lands on master.
+          fetch "$base/master/lib/repo_contract.py" || fetch "$base/foreman/foreman-275/lib/repo_contract.py"
           python3 /tmp/repo_contract.py --root .
