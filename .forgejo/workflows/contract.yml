@@ -1,0 +1,25 @@
+name: Contract
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  contract:
+    name: Contract
+    runs-on: ubuntu-latest
+    container:
+      image: node:20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch the shared contract checker
+        env:
+          FORGEJO_TOKEN: ${{ secrets.FORGEJO_TOKEN }}
+        run: |
+          url="${{ github.server_url }}/${{ github.repository_owner }}/foreman/raw/branch/master/lib/repo_contract.py"
+          if [ -n "$FORGEJO_TOKEN" ]; then
+            curl -fsSL -H "Authorization: token $FORGEJO_TOKEN" "$url" -o /tmp/repo_contract.py
+          else
+            curl -fsSL "$url" -o /tmp/repo_contract.py
+          fi
+          python3 /tmp/repo_contract.py --root .
