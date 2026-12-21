@@ -14,9 +14,10 @@ jobs:
       - uses: actions/checkout@v4
       - name: Fetch the shared contract checker
         env:
-          FORGEJO_TOKEN: ${{ secrets.FORGEJO_TOKEN }}
+          # RELEASE_TOKEN is the repo's bot token; it can read the private foreman repo.
+          FORGEJO_TOKEN: ${{ secrets.RELEASE_TOKEN }}
         run: |
-          url="${{ github.server_url }}/${{ github.repository_owner }}/foreman/raw/branch/master/lib/repo_contract.py"
+          url="${{ github.server_url }}/${{ github.repository_owner }}/foreman/raw/branch/foreman/foreman-275/lib/repo_contract.py"
           if [ -n "$FORGEJO_TOKEN" ]; then
             curl -fsSL -H "Authorization: token $FORGEJO_TOKEN" "$url" -o /tmp/repo_contract.py
           else
