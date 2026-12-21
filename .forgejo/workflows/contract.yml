@@ -12,68 +12,18 @@ jobs:
       image: node:20
     steps:
       - uses: actions/checkout@v4
-      - name: Check the in-repo contract
+      - name: Fetch the shared contract checker
+        env:
+          FORGEJO_TOKEN: ${{ secrets.FORGEJO_TOKEN }}
         run: |
-          python3 - <<'PY'
-          # shortcut: inlined because foreman is private and this repo's action
-          # token cannot read it; fetch foreman lib/repo_contract.py once it is on master and readable.
-          import os, sys, tomllib
-
-          REQUIRED = ("build_host", "build_command", "test_command",
-                      "coverage_command", "capture_command", "capture",
-                      "ui_screenshots", "ci")
-          STR_KEYS = ("build_command", "test_command", "coverage_command",
-                      "capture_command")
-          BUILD_HOSTS = ("devbuild", "mac-runner", "proxmox", "local", "none")
-          TEMPLATE_BLOCKS = ("## Out of scope", "## How to verify", "Closes #")
-
-          problems = []
-
-          def valid(key, value):
-              if key == "build_host":
-                  return isinstance(value, str) and value in BUILD_HOSTS
-              if key in STR_KEYS:
-                  return isinstance(value, str)
-              if key == "capture":
-                  return isinstance(value, str) and value in ("", "none")
-              if key == "ui_screenshots":
-                  return isinstance(value, bool)
-              if key == "ci":
-                  return isinstance(value, str) and value in ("", "not-configured")
-              return False
-
-          try:
-              with open(".foreman/foreman.toml", encoding="utf-8") as fh:
-                  doc = tomllib.loads(fh.read())
-          except (OSError, tomllib.TOMLDecodeError, ValueError) as exc:
-              problems.append(f"contract: invalid ({exc})")
-              doc = None
-
-          if doc is not None:
-              bad = [k for k in REQUIRED if k not in doc or not valid(k, doc[k])]
-              ui = doc.get("ui_screenshots")
-              capture = doc.get("capture", "")
-              command = doc.get("capture_command", "")
-              if (ui is True and capture != "none" and isinstance(command, str)
-                      and not command.strip() and "capture_command" not in bad):
-                  bad.append("capture_command")
-              if bad:
-                  problems.append("contract: invalid (" + ", ".join(bad) + ")")
-              if ui is True and capture != "none" and isinstance(command, str) and command.strip():
-                  if not os.path.exists(command):
-                      problems.append("capture-entry: missing")
-
-          try:
-              with open(".forgejo/pull_request_template.md", encoding="utf-8") as fh:
-                  template = fh.read()
-          except OSError:
-              template = ""
-          if not all(block in template for block in TEMPLATE_BLOCKS):
-              problems.append("pr-template: missing")
-
-          for line in problems:
-              print(f"violation: {line}")
-          if problems:
-              sys.exit(1)
-          print("contract: ok")
-          PY
+          base="${{ github.server_url }}/${{ github.repository_owner }}/foreman/raw/branch"
+          fetch() {
+            if [ -n "$FORGEJO_TOKEN" ]; then
+              curl -fsSL -H "Authorization: token $FORGEJO_TOKEN" "$1" -o /tmp/repo_contract.py
+            else
+              curl -fsSL "$1" -o /tmp/repo_contract.py
+            fi
+          }
+          # foreman#290 carries the checker until it lands on master.
+          fetch "$base/master/lib/repo_contract.py" || fetch "$base/foreman/foreman-275/lib/repo_contract.py"
+          python3 /tmp/repo_contract.py --root .
