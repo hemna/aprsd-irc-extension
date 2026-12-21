@@ -12,14 +12,217 @@ jobs:
       image: node:20
     steps:
       - uses: actions/checkout@v4
-      - name: Fetch the shared contract checker
-        env:
-          FORGEJO_TOKEN: ${{ secrets.FORGEJO_TOKEN }}
+      - name: Run the shared contract checker
         run: |
-          url="${{ github.server_url }}/${{ github.repository_owner }}/foreman/raw/branch/master/lib/repo_contract.py"
-          if [ -n "$FORGEJO_TOKEN" ]; then
-            curl -fsSL -H "Authorization: token $FORGEJO_TOKEN" "$url" -o /tmp/repo_contract.py
-          else
-            curl -fsSL "$url" -o /tmp/repo_contract.py
-          fi
+          # Vendored verbatim from hemna/foreman lib/repo_contract.py (foreman#290):
+          # foreman master does not carry it yet; switch back to fetching once it lands.
+          cat > /tmp/repo_contract.py <<'PY'
+          """The in-repo contract: `.foreman/foreman.toml` and the existing conventions.
+
+          Stdlib only and no foreman imports: any managed repo can copy this file into its
+          own CI and run `python3 repo_contract.py --root <tree>` (exit 0 ok, 1 violation).
+
+          Unknown fields in the repo's file are ignored with a note (forward compatibility);
+          a missing required field or an invalid value is a violation.
+          """
+          from __future__ import annotations
+
+          import argparse
+          import os
+          import sys
+          import tomllib
+
+          CONTRACT_PATH = ".foreman/foreman.toml"
+          TEMPLATE_PATH = ".forgejo/pull_request_template.md"
+          TEMPLATE_BLOCKS = ("## Out of scope", "## How to verify", "Closes #")
+
+
+          def workflow_path(meta: dict | None) -> str:
+              """Where the contract CI workflow lives, next to the repo's existing CI."""
+              top = str(((meta or {}).get("contract") or {}).get("ci_dir") or ".forgejo")
+              return f"{top}/workflows/contract.yml"
+
+          CAPTURES = ("", "none")
+          CI_VALUES = ("", "not-configured")
+          BUILD_HOSTS = ("devbuild", "mac-runner", "proxmox", "local", "none")
+          CONTRACT_BRANCH_PREFIX = "foreman/contract-"
+
+          # Required keys, in the order the issue defines them. Empty string is allowed for
+          # every command and for `ci`/`capture`; it is not allowed for build_host.
+          REQUIRED = ("build_host", "build_command", "test_command", "coverage_command",
+                      "capture_command", "capture", "ui_screenshots", "ci")
+          STR_KEYS = ("build_command", "test_command", "coverage_command", "capture_command")
+
+          # The label groups a repo needs before triage can route an item (issue #275).
+          REQUIRED_LABELS = ("priority:P0", "priority:P1", "priority:P2", "priority:P3",
+                             "priority:P4", "type:bug", "type:feature", "future", "approved")
+
+
+          def _valid(key: str, value) -> bool:
+              if key == "build_host":
+                  return isinstance(value, str) and value in BUILD_HOSTS
+              if key in STR_KEYS:
+                  return isinstance(value, str)
+              if key == "capture":
+                  return isinstance(value, str) and value in CAPTURES
+              if key == "ui_screenshots":
+                  return isinstance(value, bool)
+              if key == "ci":
+                  return isinstance(value, str) and value in CI_VALUES
+              return False
+
+
+          def parse(text: str) -> dict:
+              """One contract file's text -> state/invalid/notes/values."""
+              out = {"state": "ok", "invalid": [], "notes": [], "values": {}}
+              if not text.strip():
+                  out["state"] = "missing"
+                  return out
+              try:
+                  doc = tomllib.loads(text)
+              except (tomllib.TOMLDecodeError, ValueError) as exc:
+                  out["state"] = "invalid"
+                  out["invalid"] = ["(syntax)"]
+                  out["notes"] = [str(exc)]
+                  return out
+              if not isinstance(doc, dict):
+                  out["state"] = "invalid"
+                  out["invalid"] = ["(syntax)"]
+                  return out
+              values = {}
+              for key in REQUIRED:
+                  if key not in doc:
+                      out["invalid"].append(key)
+                      continue
+                  value = doc[key]
+                  values[key] = value
+                  if not _valid(key, value):
+                      out["invalid"].append(key)
+              for key in sorted(set(doc) - set(REQUIRED)):
+                  out["notes"].append(f"unknown field: {key}")
+              out["values"] = values
+              if out["invalid"]:
+                  out["state"] = "invalid"
+              # The #284 failure: ui_screenshots on, capture not off, no entry point named.
+              ui = values.get("ui_screenshots")
+              capture = values.get("capture", "")
+              command = values.get("capture_command", "")
+              if (ui is True and capture != "none" and isinstance(command, str)
+                      and not command.strip() and "capture_command" not in out["invalid"]):
+                  out["invalid"].append("capture_command")
+                  out["state"] = "invalid"
+              return out
+
+
+          def check_text(text: str) -> dict:
+              return parse(text)
+
+
+          def merge_values(profile: dict | None, values: dict | None) -> dict:
+              """The effective profile: valid contract values win over the foreman profile."""
+              out = dict(profile or {})
+              for key in REQUIRED:
+                  if key not in (values or {}):
+                      continue
+                  value = values[key]
+                  if not _valid(key, value):
+                      continue
+                  if key == "capture_command" and not str(value).strip():
+                      ui = values.get("ui_screenshots", out.get("ui_screenshots"))
+                      capture = str(values.get("capture", out.get("capture", "")) or "")
+                      if ui is True and capture != "none":
+                          continue
+                  out[key] = value
+              return out
+
+
+          def template_ok(text: str | None) -> bool:
+              if text is None:
+                  return False
+              return all(block in text for block in TEMPLATE_BLOCKS)
+
+
+          def capture_entry_status(ui, capture, command, present: bool) -> str:
+              """ok | missing | n/a for the capture entry point the contract names."""
+              if ui is not True or str(capture or "") == "none":
+                  return "n/a"
+              if not isinstance(command, str) or not command.strip():
+                  return "missing"
+              return "ok" if present else "missing"
+
+
+          def check_labels(names: list[str]) -> dict:
+              have = {str(n) for n in names or []}
+              missing = [name for name in REQUIRED_LABELS if name not in have]
+              if not any(name.startswith("area:") for name in have):
+                  missing.append("area:*")
+              return {"labels": "missing" if missing else "ok", "labels_missing": missing}
+
+
+          def check_tree(root: str) -> dict:
+              """Check one checkout on disk (the script mode and the tests)."""
+              root = os.path.expanduser(root)
+              path = os.path.join(root, CONTRACT_PATH)
+              out = {"state": "missing", "invalid": [], "notes": [], "capture_entry": "n/a",
+                     "pr_template": "missing", "labels": "n/a", "labels_missing": []}
+              text = None
+              try:
+                  with open(path, encoding="utf-8") as fh:
+                      text = fh.read()
+              except OSError:
+                  text = None
+              values = {}
+              if text is not None:
+                  parsed = parse(text)
+                  out.update(state=parsed["state"], invalid=parsed["invalid"],
+                             notes=parsed["notes"])
+                  values = parsed["values"]
+              ui = values.get("ui_screenshots")
+              capture = values.get("capture", "")
+              command = values.get("capture_command", "")
+              entry = str(command or "").strip()
+              present = bool(entry) and os.path.exists(os.path.join(root, entry))
+              out["capture_entry"] = capture_entry_status(ui, capture, command, present)
+              try:
+                  with open(os.path.join(root, TEMPLATE_PATH), encoding="utf-8") as fh:
+                      out["pr_template"] = "ok" if template_ok(fh.read()) else "missing"
+              except OSError:
+                  out["pr_template"] = "missing"
+              return out
+
+
+          def violations(result: dict) -> list[str]:
+              out = []
+              if result.get("state") != "ok":
+                  detail = ", ".join(result.get("invalid") or [])
+                  out.append(f"contract: {result.get('state')}"
+                             + (f" ({detail})" if detail else ""))
+              if result.get("capture_entry") == "missing":
+                  out.append("capture-entry: missing")
+              if result.get("pr_template") != "ok":
+                  out.append("pr-template: missing")
+              if result.get("labels") == "missing":
+                  out.append("labels: missing (" + ", ".join(result.get("labels_missing") or []) + ")")
+              return out
+
+
+          def main(argv: list[str] | None = None) -> int:
+              ap = argparse.ArgumentParser(description="Check the in-repo .foreman contract.")
+              ap.add_argument("--root", default=".", help="checkout to check (default: .)")
+              args = ap.parse_args(argv)
+              result = check_tree(args.root)
+              problems = violations(result)
+              for note in result.get("notes") or []:
+                  print(f"note: {note}")
+              for line in problems:
+                  print(f"violation: {line}")
+              if problems:
+                  return 1
+              print("contract: ok")
+              return 0
+
+
+          if __name__ == "__main__":
+              sys.exit(main())
+          PY
           python3 /tmp/repo_contract.py --root .
