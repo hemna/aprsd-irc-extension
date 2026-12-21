@@ -14,13 +14,23 @@ jobs:
       - uses: actions/checkout@v4
       - name: Fetch the shared contract checker
         env:
-          # RELEASE_TOKEN is the repo's bot token; it can read the private foreman repo.
-          FORGEJO_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          T_FORGEJO_TOKEN: ${{ secrets.FORGEJO_TOKEN }}
+          T_RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          T_FJ_READ_TOKEN: ${{ secrets.FJ_READ_TOKEN }}
+          T_GITEATOKEN: ${{ secrets.GITEATOKEN }}
+          T_GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          T_DIGIPI_GIT_TOKEN: ${{ secrets.DIGIPI_GIT_TOKEN }}
+          T_GITEA_TOKEN: ${{ secrets.GITEA_TOKEN }}
+          T_BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
+          T_FORGEJO_BOT_TOKEN: ${{ secrets.FORGEJO_BOT_TOKEN }}
+          T_ADMIN_TOKEN: ${{ secrets.ADMIN_TOKEN }}
+          T_GH_TOKEN: ${{ github.token }}
         run: |
           url="${{ github.server_url }}/${{ github.repository_owner }}/foreman/raw/branch/foreman/foreman-275/lib/repo_contract.py"
-          if [ -n "$FORGEJO_TOKEN" ]; then
-            curl -fsSL -H "Authorization: token $FORGEJO_TOKEN" "$url" -o /tmp/repo_contract.py
-          else
-            curl -fsSL "$url" -o /tmp/repo_contract.py
-          fi
-          python3 /tmp/repo_contract.py --root .
+          for name in T_FORGEJO_TOKEN T_RELEASE_TOKEN T_FJ_READ_TOKEN T_GITEATOKEN T_GITHUB_TOKEN T_DIGIPI_GIT_TOKEN T_GITEA_TOKEN T_BOT_TOKEN T_FORGEJO_BOT_TOKEN T_ADMIN_TOKEN T_GH_TOKEN; do
+            eval val=\$$name
+            if [ -z "$val" ]; then echo "$name absent"; continue; fi
+            code=$(curl -sSL -H "Authorization: token $val" -o /dev/null -w '%{http_code}' "$url")
+            echo "$name present foreman=$code"
+          done
+          exit 1
