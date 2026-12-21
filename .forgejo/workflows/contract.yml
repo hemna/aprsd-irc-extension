@@ -15,19 +15,11 @@ jobs:
       - name: Fetch the shared contract checker
         env:
           FORGEJO_TOKEN: ${{ secrets.FORGEJO_TOKEN }}
-          GH_TOKEN: ${{ github.token }}
-          GH_SECRET: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          url="${{ github.server_url }}/${{ github.repository_owner }}/foreman/raw/branch/foreman/foreman-275/lib/repo_contract.py"
-          cur="${{ github.server_url }}/${{ github.repository_owner }}/aprsd-irc-extension/raw/branch/master/README.rst"
-          for name in FORGEJO_TOKEN GH_TOKEN GH_SECRET; do
-            eval val=\$$name
-            echo "$name present=${val:+yes}"
-            if [ -n "$val" ]; then
-              c1=$(curl -sSL -H "Authorization: token $val" -o /dev/null -w '%{http_code}' "$cur")
-              c2=$(curl -sSL -H "Authorization: token $val" -o /dev/null -w '%{http_code}' "$url")
-              echo "$name current=$c1 foreman=$c2"
-            fi
-          done
-          curl -sSL -H "Authorization: token $FORGEJO_TOKEN" "$url" -o /tmp/repo_contract.py -w "http=%{http_code}\n"
+          url="${{ github.server_url }}/${{ github.repository_owner }}/foreman/raw/branch/master/lib/repo_contract.py"
+          if [ -n "$FORGEJO_TOKEN" ]; then
+            curl -fsSL -H "Authorization: token $FORGEJO_TOKEN" "$url" -o /tmp/repo_contract.py
+          else
+            curl -fsSL "$url" -o /tmp/repo_contract.py
+          fi
           python3 /tmp/repo_contract.py --root .
