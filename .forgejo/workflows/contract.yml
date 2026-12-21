@@ -26,4 +26,7 @@ jobs:
             curl -sSL "$url" -o /tmp/repo_contract.py -w "http=%{http_code}\n"
           fi
           head -c 120 /tmp/repo_contract.py; echo
+          for probe in "${{ github.server_url }}/${{ github.repository_owner }}/aprsd-irc-extension/raw/branch/master/README.md" "${{ github.server_url }}/${{ github.repository_owner }}/aprsd-irc-extension/raw/branch/foreman/contract-aprsd-irc-extension/README.md"; do
+            echo "probe $(curl -sSL -H \"Authorization: token $FORGEJO_TOKEN\" -o /dev/null -w '%{http_code}' "$probe") $probe"
+          done
           python3 /tmp/repo_contract.py --root .
