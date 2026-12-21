@@ -41,5 +41,5 @@ fi
 export COLUMNS=200
 python3 -m rich.diagnose
 pip freeze
-aprsd irc db -c $APRSD_CONFIG
+aprsd irc db-upgrade -c $APRSD_CONFIG || exit 1
 exec aprsd irc server -c $APRSD_CONFIG --loglevel ${LOG_LEVEL}

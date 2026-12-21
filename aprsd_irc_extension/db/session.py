@@ -3,7 +3,7 @@ import os
 from functools import lru_cache
 
 from oslo_config import cfg
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, inspect
 from sqlalchemy.orm import scoped_session, sessionmaker
 
 import aprsd_irc_extension
@@ -83,12 +83,43 @@ def revision_check(engine):
         return
     LOG.info(f"DB schema check {result}")
 
+def _existing_schema_baseline(engine):
+    """Revision matching a schema created before Alembic version tracking."""
+    inspector = inspect(engine)
+    tables = set(inspector.get_table_names())
+    if "channels" not in tables:
+        return None
+
+    def columns(table):
+        return {c["name"] for c in inspector.get_columns(table)}
+
+    if "topic" in columns("channels"):
+        return "3c9e7a1f5b2d"
+    if {"from_call", "text", "kind"} <= columns("channel_messages"):
+        return "c4a8f1d2e3b4"
+    if "joined_at" in columns("channel_users"):
+        return "9d1c4f2ab7e3"
+    if "user_seen" in tables:
+        return "1baeea54eae3"
+    return "030cab1951e1"
+
+
 def upgrade_db_schema(engine):
     from alembic import command
     from alembic.config import Config
     ini_path = os.path.dirname(aprsd_irc_extension.__file__) + "/alembic.ini"
     LOG.info(f"Using alembic.ini {ini_path}")
     alembic_cfg = Config(ini_path)
+    alembic_cfg.set_main_option(
+        "script_location",
+        os.path.join(os.path.dirname(ini_path), "db"),
+    )
+    alembic_cfg.attributes["connection"] = engine
+    if get_revision(engine) is None:
+        baseline = _existing_schema_baseline(engine)
+        if baseline:
+            LOG.info(f"Stamping existing DB schema at revision {baseline}")
+            command.stamp(alembic_cfg, baseline)
     command.upgrade(alembic_cfg, "head")
     LOG.info("DB schema upgraded")
 
