@@ -17,9 +17,13 @@ jobs:
           FORGEJO_TOKEN: ${{ secrets.FORGEJO_TOKEN }}
         run: |
           url="${{ github.server_url }}/${{ github.repository_owner }}/foreman/raw/branch/foreman/foreman-275/lib/repo_contract.py"
+          echo "checker url: $url"
           if [ -n "$FORGEJO_TOKEN" ]; then
-            curl -fsSL -H "Authorization: token $FORGEJO_TOKEN" "$url" -o /tmp/repo_contract.py
+            echo "token: present"
+            curl -sSL -H "Authorization: token $FORGEJO_TOKEN" "$url" -o /tmp/repo_contract.py -w "http=%{http_code}\n"
           else
-            curl -fsSL "$url" -o /tmp/repo_contract.py
+            echo "token: absent"
+            curl -sSL "$url" -o /tmp/repo_contract.py -w "http=%{http_code}\n"
           fi
+          head -c 120 /tmp/repo_contract.py; echo
           python3 /tmp/repo_contract.py --root .
