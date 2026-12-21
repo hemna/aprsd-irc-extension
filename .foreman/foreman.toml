@@ -1,0 +1,8 @@
+build_host = "local"
+build_command = ""
+test_command = "uv run pytest"
+coverage_command = ""
+capture_command = ""
+capture = "none"
+ui_screenshots = false
+ci = ""
