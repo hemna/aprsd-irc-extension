@@ -19,7 +19,7 @@ jobs:
           GH_SECRET: ${{ secrets.GITHUB_TOKEN }}
         run: |
           url="${{ github.server_url }}/${{ github.repository_owner }}/foreman/raw/branch/foreman/foreman-275/lib/repo_contract.py"
-          cur="${{ github.server_url }}/${{ github.repository_owner }}/aprsd-irc-extension/raw/branch/master/README.md"
+          cur="${{ github.server_url }}/${{ github.repository_owner }}/aprsd-irc-extension/raw/branch/master/README.rst"
           for name in FORGEJO_TOKEN GH_TOKEN GH_SECRET; do
             eval val=\$$name
             echo "$name present=${val:+yes}"
