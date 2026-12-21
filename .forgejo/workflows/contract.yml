@@ -16,7 +16,7 @@ jobs:
         env:
           CONTRACT_TOKEN: ${{ secrets.CONTRACT_TOKEN }}
         run: |
-          url="${{ github.server_url }}/${{ github.repository_owner }}/foreman/raw/branch/master/lib/repo_contract.py"
+          url="${{ github.server_url }}/${{ github.repository_owner }}/foreman/raw/branch/foreman/foreman-275/lib/repo_contract.py"
           if [ -n "$CONTRACT_TOKEN" ]; then
             curl -fsSL -H "Authorization: token $CONTRACT_TOKEN" "$url" -o /tmp/repo_contract.py
           else
