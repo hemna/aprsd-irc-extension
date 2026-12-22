@@ -12,7 +12,7 @@ autoflake==1.5.3
     # via gray
 babel==2.16.0
     # via sphinx
-black==24.10.0
+black==26.10.1
     # via gray
 build==1.2.2.post1
     # via pip-tools
@@ -53,9 +53,7 @@ filelock==3.16.1
 fixit==2.1.0
     # via gray
 flake8==7.1.1
-    # via
-    #   -r dev-requirements.in
-    #   pep8-naming
+    # via pep8-naming
 gray==0.15.0
     # via -r dev-requirements.in
 identify==2.6.1
@@ -97,7 +95,7 @@ packaging==24.1
     #   pytest
     #   sphinx
     #   tox
-pathspec==0.12.1
+pathspec==1.1.1
     # via
     #   black
     #   trailrunner
@@ -138,6 +136,8 @@ pytest==8.3.3
     #   pytest-cov
 pytest-cov==5.0.0
     # via -r dev-requirements.in
+pytokens==0.4.1
+    # via black
 pyupgrade==3.19.0
     # via gray
 pyyaml==6.0.2
@@ -148,6 +148,8 @@ requests==2.32.3
     # via sphinx
 rich==12.6.0
     # via gray
+ruff==0.17.8
+    # via -r dev-requirements.in
 snowballstemmer==2.2.0
     # via sphinx
 sphinx==8.1.3
