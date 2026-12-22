@@ -53,9 +53,7 @@ filelock==3.16.1
 fixit==2.1.0
     # via gray
 flake8==7.1.1
-    # via
-    #   -r dev-requirements.in
-    #   pep8-naming
+    # via pep8-naming
 gray==0.15.0
     # via -r dev-requirements.in
 identify==2.6.1
@@ -148,6 +146,8 @@ requests==2.32.3
     # via sphinx
 rich==12.6.0
     # via gray
+ruff==0.17.8
+    # via -r dev-requirements.in
 snowballstemmer==2.2.0
     # via sphinx
 sphinx==8.1.3
@@ -195,7 +195,7 @@ unify==0.5
     # via gray
 untokenize==0.1.1
     # via unify
-urllib3==2.4.0
+urllib3==2.8.0
     # via requests
 virtualenv==20.27.1
     # via
